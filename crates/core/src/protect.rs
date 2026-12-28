@@ -169,12 +169,10 @@ fn scan_code_blocks(text: &str, bytes: &[u8]) -> Vec<(usize, usize)> {
                 }
                 j += 1;
             }
-            if let Some(end) = found {
-                if end > k + 1 {
-                    spans.push((k, end));
-                    k = end;
-                    continue;
-                }
+            if let Some(end) = found && end > k + 1 {
+                spans.push((k, end));
+                k = end;
+                continue;
             }
         }
         k += 1;
@@ -329,7 +327,7 @@ fn scan_sql_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut V
                         let abs = line_start + off + p;
                         off = off + p + tok.len();
                         let clean = tok.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-                        if KEYWORDS.iter().any(|k| clean == *k) {
+                        if KEYWORDS.contains(&clean) {
                             found = Some(abs + (tok.len() - tok.trim_start().len()));
                             break;
                         }
@@ -364,8 +362,8 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
                 let raw = &text[line_start..line_end];
                 let trimmed = raw.trim();
                 let lead = raw.len() - raw.trim_start().len();
-                if !trimmed.is_empty() && !trimmed.starts_with('#') && trimmed.is_ascii() {
-                    if let Some(colon) = trimmed.find(':') {
+                if !trimmed.is_empty() && !trimmed.starts_with('#') && trimmed.is_ascii()
+                    && let Some(colon) = trimmed.find(':') {
                         let after = &trimmed[colon + 1..];
                         if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
                             let key = trimmed[..colon].trim();
@@ -403,7 +401,6 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
                         }
                     }
                 }
-            }
             line_start = pos + 1;
         }
         pos += 1;
@@ -427,9 +424,8 @@ fn classify_token(text: &str, start: usize, end: usize) -> Option<(usize, usize,
     let mut ts = start;
     let mut te = end;
     if lead_chars > 0 {
-        let mut it = raw.char_indices();
         let mut consumed = 0usize;
-        while let Some((idx, c)) = it.next() {
+        for (idx, c) in raw.char_indices() {
             if matches!(c, '"' | '\'' | '(' | '[' | '{' | '<' | '«' | '“') {
                 consumed = idx + c.len_utf8();
             } else {
@@ -472,16 +468,15 @@ fn classify_core(s: &str) -> Option<ProtectedKind> {
         return Some(ProtectedKind::Url);
     }
     // Email
-    if let Some((local, domain)) = s.split_once('@') {
-        if !local.is_empty()
-            && local
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-'))
-            && domain.contains('.')
-            && valid_domain(domain)
-        {
-            return Some(ProtectedKind::Email);
-        }
+    if let Some((local, domain)) = s.split_once('@')
+        && !local.is_empty()
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-'))
+        && domain.contains('.')
+        && valid_domain(domain)
+    {
+        return Some(ProtectedKind::Email);
     }
     // MAC address
     if is_mac(s) {
@@ -638,7 +633,7 @@ fn is_ip_or_cidr(s: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
     {
         let groups: Vec<&str> = addr.split(':').filter(|p| !p.is_empty()).collect();
-        if addr.contains("::") && groups.len() >= 1 {
+        if addr.contains("::") && !groups.is_empty() {
             return groups
                 .iter()
                 .all(|g| g.len() <= 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -671,10 +666,10 @@ fn is_guid(s: &str) -> bool {
 
 fn is_hash_or_token(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("0x") {
-        if rest.len() >= 8 && rest.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return true;
-        }
+    if let Some(rest) = lower.strip_prefix("0x")
+        && rest.len() >= 8 && rest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return true;
     }
     if s.len() >= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return true;
@@ -741,10 +736,10 @@ fn is_path(s: &str) -> bool {
     // Multi-segment relative path like src/main.rs or crates/core.
     if s.contains('/') {
         let segs: Vec<&str> = s.split('/').collect();
-        if segs.len() >= 2 && segs.iter().all(|p| !p.is_empty()) {
-            if s.contains('.') || segs.len() >= 3 {
-                return true;
-            }
+        if segs.len() >= 2 && segs.iter().all(|p| !p.is_empty())
+            && (s.contains('.') || segs.len() >= 3)
+        {
+            return true;
         }
     }
     false

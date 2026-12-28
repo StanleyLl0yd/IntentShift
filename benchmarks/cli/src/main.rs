@@ -914,6 +914,7 @@ fn protected_changes(input: &str, decision: &Decision) -> usize {
     changed
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_failure(
     failures: &mut Vec<FailureExample>,
     set: &str,

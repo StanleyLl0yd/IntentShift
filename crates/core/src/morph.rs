@@ -38,8 +38,7 @@ fn lookup_en_morph(word: &str) -> Option<f64> {
     if !word.is_ascii() {
         return None;
     }
-    for len_idx in 0..EN_SUFFIXES.len() {
-        let suffix = EN_SUFFIXES[len_idx];
+    for suffix in EN_SUFFIXES {
         if !word.ends_with(suffix) || word.len() <= suffix.len() + 1 {
             continue;
         }
@@ -48,25 +47,25 @@ fn lookup_en_morph(word: &str) -> Option<f64> {
             continue;
         }
         let mut candidates: Vec<String> = vec![stem.to_owned()];
-        if suffix == "ies" || suffix == "ied" {
+        if *suffix == "ies" || *suffix == "ied" {
             candidates.push(format!("{}y", &word[..word.len() - 3]));
         }
-        if suffix == "ing" || suffix == "ed" {
+        if *suffix == "ing" || *suffix == "ed" {
             candidates.push(format!("{stem}e"));
         }
-        if suffix == "es" || suffix == "s" {
+        if *suffix == "es" || *suffix == "s" {
             // "es" can attach to a word ending in s (e.g. "closes" -> "close").
             if word.len() > suffix.len() + 1 {
                 candidates.push(word[..word.len() - 1].to_owned());
             }
         }
-        if suffix == "ly" && word.len() > 4 {
+        if *suffix == "ly" && word.len() > 4 {
             candidates.push(format!("{stem}e"));
         }
         for cand in candidates {
             if cand.chars().count() >= 3 && dict::is_en(&cand) {
                 let score = 0.62 + 0.04 * (suffix.len().min(4) as f64);
-                return Some(score.min(0.82));
+                return Some(score.min(0.82f64));
             }
         }
     }
