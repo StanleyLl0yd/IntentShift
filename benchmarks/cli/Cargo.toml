@@ -1,0 +1,20 @@
+[package]
+name = "intentshift-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "intentshift-bench"
+path = "src/main.rs"
+
+[dependencies]
+intentshift-core = { path = "../../crates/core" }
+intentshift-platform = { path = "../../crates/platform" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

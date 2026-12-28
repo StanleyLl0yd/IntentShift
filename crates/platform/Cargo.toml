@@ -1,0 +1,13 @@
+[package]
+name = "intentshift-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+intentshift-core = { path = "../core" }
+
+[lints]
+workspace = true
