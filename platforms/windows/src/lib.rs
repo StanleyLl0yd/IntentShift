@@ -1,6 +1,11 @@
 pub mod context;
 pub mod layout_handle;
 
+#[cfg(windows)]
+pub mod adapter;
+#[cfg(windows)]
+pub use adapter::Win32Adapter;
+
 #[cfg(test)]
 mod tests {
     use super::layout_handle::{HklLang, parse_klid_primary_lang};
