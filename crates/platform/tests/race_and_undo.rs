@@ -232,6 +232,9 @@ fn terminal_and_ide_are_manual_only_for_automatic_trigger() -> TestResult {
     assert_eq!(adapter.read_calls, 1);
 
     // Explicit manual replacement through apply_decision works in terminal.
+    if let Some(w) = adapter.active_window_mut() {
+        w.text = "echo hello".to_owned();
+    }
     adapter.read_calls = 0;
     let state = read_state(&mut adapter)?;
     assert_eq!(adapter.read_calls, 1);
