@@ -1,4 +1,12 @@
-use crate::types::{LayoutId, Range};
+use crate::dict;
+use crate::layout::{self, Direction};
+use crate::morph;
+use crate::ngrams;
+use crate::protect::{self, ProtectedSpan};
+use crate::types::{
+    Decision, Language, LayoutId, Mode, NextLayout, Range, ReasonCode, Utf16Range,
+    utf16_to_utf8_index,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SmartInput<'a> {
@@ -17,25 +25,1046 @@ pub struct ManualInput<'a> {
     pub current_layout: LayoutId,
 }
 
-pub fn decide(input: &SmartInput<'_>) -> crate::types::Decision {
-    let _ = input;
-    crate::types::Decision::keep(crate::types::ReasonCode::NoEvidenceAbstain, 0.0)
+const NGRAM_MARGIN_AUTO: f64 = 0.80;
+const NGRAM_MARGIN_MANUAL: f64 = 0.25;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Latin,
+    Cyrillic,
+    Other,
+    Neutral,
 }
 
-pub fn decide_manual(input: &ManualInput<'_>) -> crate::types::Decision {
-    let _ = input;
-    crate::types::Decision::keep(crate::types::ReasonCode::NoEvidenceAbstain, 0.0)
+#[derive(Debug, Clone, Copy)]
+struct Token {
+    start: usize,
+    end: usize,
+    script: Script,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gate {
+    Immediate,
+    ShortSupport,
+    ConflictSupport,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ConvertInfo {
+    dir: Direction,
+    conf: f32,
+    reason: ReasonCode,
+    gate: Gate,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Proposal {
+    convert: Option<ConvertInfo>,
+    keep_reason: ReasonCode,
+}
+
+impl Proposal {
+    fn keep(reason: ReasonCode) -> Self {
+        Self {
+            convert: None,
+            keep_reason: reason,
+        }
+    }
+}
+
+pub fn decide(input: &SmartInput<'_>) -> Decision {
+    if input.mode == Mode::Manual {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    if input.fragment.is_empty() {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    let (slice, base) = match input.active_range {
+        Some(r) if r.is_valid_for(input.fragment) && !r.is_empty() => {
+            (r.slice(input.fragment).unwrap_or(input.fragment), r.start)
+        }
+        _ => (input.fragment, 0),
+    };
+    if slice.is_empty() {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    let spans = protect::detect_protected(input.fragment);
+    let planner = Planner {
+        base,
+        spans: &spans,
+        mode: input.mode,
+        manual: false,
+        tentative_last: false,
+    };
+    planner.run(slice)
+}
+
+pub fn decide_manual(input: &ManualInput<'_>) -> Decision {
+    if input.fragment.is_empty() {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    let Some((start, end)) = manual_scope(input) else {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    };
+    let Some(slice) = input.fragment.get(start..end) else {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    };
+    if slice.is_empty() {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    let spans = protect::detect_protected(input.fragment);
+    let planner = Planner {
+        base: start,
+        spans: &spans,
+        mode: Mode::Automatic,
+        manual: true,
+        tentative_last: false,
+    };
+    planner.run(slice)
 }
 
 pub fn decide_online_prefix(
     prefix: &str,
     current_layout: LayoutId,
-    mode: crate::types::Mode,
-) -> crate::types::Decision {
-    decide(&SmartInput {
-        fragment: prefix,
-        active_range: None,
-        current_layout,
+    mode: Mode,
+) -> Decision {
+    let _ = current_layout;
+    if mode == Mode::Manual || prefix.is_empty() {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    }
+    let tentative_last = !prefix
+        .chars()
+        .last()
+        .is_some_and(|c| c.is_whitespace());
+    let spans = protect::detect_protected(prefix);
+    let planner = Planner {
+        base: 0,
+        spans: &spans,
         mode,
-    })
+        manual: false,
+        tentative_last,
+    };
+    planner.run(prefix)
+}
+
+fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
+    let frag = input.fragment;
+    let trim = |s: usize, e: usize| -> Option<(usize, usize)> {
+        if e <= s || e > frag.len() || !frag.is_char_boundary(s) || !frag.is_char_boundary(e) {
+            return None;
+        }
+        let mut ts = s;
+        let mut te = e;
+        while ts < te {
+            let ch = frag[ts..te].chars().next()?;
+            if ch.is_whitespace() {
+                ts += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        while te > ts {
+            let ch = frag[ts..te].chars().next_back()?;
+            if ch.is_whitespace() {
+                te -= ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        (te > ts).then_some((ts, te))
+    };
+
+    if let Some(r) = input.target_range
+        && r.is_valid_for(frag)
+        && !r.is_empty()
+        && let Some(trimmed) = trim(r.start, r.end)
+    {
+        return Some(trimmed);
+    }
+    if let Some(sel) = input.selection_utf16
+        && sel.start < sel.end
+        && let Some(r) = Range::from_utf16(frag, Utf16Range {
+            start: sel.start,
+            end: sel.end,
+        })
+        && let Some(trimmed) = trim(r.start, r.end)
+    {
+        return Some(trimmed);
+    }
+    if input.cursor_utf16 > 0
+        && let Some(cursor_byte) = utf16_to_utf8_index(frag, input.cursor_utf16)
+        && cursor_byte > 0
+    {
+        let prefix = &frag[..cursor_byte];
+        let boundary = prefix
+            .char_indices()
+            .filter(|(_, c)| matches!(c, '.' | '!' | '?' | '\n'))
+            .map(|(i, c)| i + c.len_utf8())
+            .next_back()
+            .unwrap_or(0);
+        if let Some(trimmed) = trim(boundary, cursor_byte) {
+            return Some(trimmed);
+        }
+    }
+    trim(0, frag.len())
+}
+
+struct Planner<'a> {
+    base: usize,
+    spans: &'a [ProtectedSpan],
+    mode: Mode,
+    manual: bool,
+    tentative_last: bool,
+}
+
+impl<'a> Planner<'a> {
+    fn run(&self, slice: &str) -> Decision {
+        let tokens = tokenize(slice);
+        if tokens.is_empty() {
+            if !self.spans.is_empty() {
+                return Decision::keep(ReasonCode::ProtectedFragment, 0.0);
+            }
+            return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+        }
+        let n = tokens.len();
+        let tech_mask = self.tech_mask(slice, &tokens);
+        let mut protected_mask = vec![false; n];
+        let mut has_protected_or_tech = false;
+        let mut all_letter_protected = true;
+        for (i, t) in tokens.iter().enumerate() {
+            let abs = Range {
+                start: self.base + t.start,
+                end: self.base + t.end,
+            };
+            let prot = protect::overlaps_protected(abs, self.spans);
+            protected_mask[i] = prot;
+            if t.script != Script::Neutral && !prot && !tech_mask[i] {
+                all_letter_protected = false;
+            }
+            if prot || tech_mask[i] {
+                has_protected_or_tech = true;
+            }
+        }
+
+        let mut proposals: Vec<Proposal> = Vec::with_capacity(n);
+        for (i, t) in tokens.iter().enumerate() {
+            if protected_mask[i] || tech_mask[i] {
+                proposals.push(Proposal::keep(ReasonCode::ProtectedFragment));
+                continue;
+            }
+            match t.script {
+                Script::Neutral => proposals.push(Proposal::keep(ReasonCode::NoEvidenceAbstain)),
+                Script::Other => {
+                    proposals.push(Proposal::keep(ReasonCode::UnknownOrForeignScript))
+                }
+                Script::Latin | Script::Cyrillic => {
+                    let text = &slice[t.start..t.end];
+                    let is_tentative = self.tentative_last && i + 1 == n;
+                    proposals.push(self.eval_token(text, t.script, is_tentative));
+                }
+            }
+        }
+
+        self.resolve_gates(slice, &tokens, &mut proposals, &protected_mask, &tech_mask);
+
+        if self.manual {
+            return self.finish_manual(slice, &tokens, &proposals, all_letter_protected,
+                has_protected_or_tech);
+        }
+
+        // Single replacement spanning the first..last converted token; non-converted
+        // tokens (valid words, protected/tech terms) inside that span are preserved.
+        let converting: Vec<usize> = proposals
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.convert.map(|_| i))
+            .collect();
+        if let Some(&first) = converting.first() {
+            let last = *converting.last().unwrap_or(&first);
+            let Some(first_info) = proposals[first].convert else {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            };
+            let start = self.base + tokens[first].start;
+            let end = self.base + tokens[last].end;
+            let replacement = self.build_replacement(slice, &tokens, &proposals, first, last);
+            let expected_original = slice[tokens[first].start..tokens[last].end].to_owned();
+            let mut conf = 1.0f32;
+            let mut best_rank = 0u8;
+            let mut reason = ReasonCode::UnambiguousDictionary;
+            for p in &proposals[first..=last] {
+                if let Some(c) = p.convert {
+                    conf = conf.min(c.conf);
+                    let rank = reason_rank(c.reason);
+                    if rank > best_rank {
+                        best_rank = rank;
+                        reason = c.reason;
+                    }
+                }
+            }
+            let next = NextLayout::Switch(layout_for(first_info.dir));
+            let range = Range { start, end };
+            return Decision::replace(range, expected_original, replacement, next, conf, reason);
+        }
+
+        let reason = if all_letter_protected && has_protected_or_tech {
+            ReasonCode::ProtectedFragment
+        } else if has_protected_or_tech {
+            ReasonCode::ProtectedFragmentMixed
+        } else if tokens.iter().any(|t| t.script == Script::Other) {
+            ReasonCode::UnknownOrForeignScript
+        } else {
+            proposals
+                .iter()
+                .map(|p| p.keep_reason)
+                .find(|r| {
+                    !matches!(
+                        r,
+                        ReasonCode::NoEvidenceAbstain | ReasonCode::LowMarginAbstain
+                    )
+                })
+                .unwrap_or(ReasonCode::LowMarginAbstain)
+        };
+        Decision::keep(reason, 0.0)
+    }
+
+    fn finish_manual(
+        &self,
+        slice: &str,
+        tokens: &[Token],
+        proposals: &[Proposal],
+        all_letter_protected: bool,
+        has_protected_or_tech: bool,
+    ) -> Decision {
+        let converting: Vec<usize> = proposals
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.convert.map(|_| i))
+            .collect();
+        let Some(&first) = converting.first() else {
+            let reason = if all_letter_protected && has_protected_or_tech {
+                ReasonCode::ProtectedFragment
+            } else if has_protected_or_tech {
+                ReasonCode::ProtectedFragmentMixed
+            } else {
+                ReasonCode::NoEvidenceAbstain
+            };
+            return Decision::keep(reason, 0.0);
+        };
+        let last = *converting.last().unwrap_or(&first);
+        let start = self.base + tokens[first].start;
+        let end = self.base + tokens[last].end;
+        let replacement = self.build_replacement(slice, tokens, proposals, first, last);
+        let expected_original = slice[tokens[first].start..tokens[last].end].to_owned();
+        let mut conf = 1.0f32;
+        let mut dir = Direction::UsToRu;
+        if let Some(c) = proposals[first].convert {
+            dir = c.dir;
+            conf = c.conf;
+        }
+        for p in &proposals[first..=last] {
+            if let Some(c) = p.convert {
+                conf = conf.min(c.conf);
+            }
+        }
+        Decision::replace(
+            Range { start, end },
+            expected_original,
+            replacement,
+            NextLayout::Switch(layout_for(dir)),
+            conf,
+            ReasonCode::ManualSmartSelection,
+        )
+    }
+
+    fn build_replacement(
+        &self,
+        slice: &str,
+        tokens: &[Token],
+        proposals: &[Proposal],
+        from: usize,
+        to: usize,
+    ) -> String {
+        let mut out = String::new();
+        for k in from..=to {
+            if k > from {
+                let gap = &slice[tokens[k - 1].end..tokens[k].start];
+                match (proposals[k - 1].convert, proposals[k].convert) {
+                    (Some(prev), Some(cur))
+                        if prev.dir == cur.dir
+                            && gap_simple(slice, tokens[k - 1].end, tokens[k].start) =>
+                    {
+                        out.push_str(&layout::convert(gap, prev.dir));
+                    }
+                    _ => out.push_str(gap),
+                }
+            }
+            let text = &slice[tokens[k].start..tokens[k].end];
+            match proposals[k].convert {
+                Some(info) => out.push_str(&layout::convert(text, info.dir)),
+                None => out.push_str(text),
+            }
+        }
+        out
+    }
+
+    fn resolve_gates(
+        &self,
+        slice: &str,
+        tokens: &[Token],
+        proposals: &mut [Proposal],
+        protected_mask: &[bool],
+        tech_mask: &[bool],
+    ) {
+        let n = tokens.len();
+        for i in 0..n {
+            let Some(info) = proposals[i].convert else {
+                continue;
+            };
+            match info.gate {
+                Gate::Immediate => {}
+                Gate::ShortSupport => {
+                    if self.manual {
+                        continue;
+                    }
+                    let mut supported = false;
+                    if i > 0 {
+                        supported = self.neighbor_candidate(tokens, proposals, i - 1, info.dir)
+                            || self.neighbor_target_valid(
+                                slice,
+                                tokens,
+                                i - 1,
+                                info.dir,
+                                protected_mask,
+                                tech_mask,
+                            );
+                    }
+                    if !supported && i + 1 < n {
+                        supported = self.neighbor_candidate(tokens, proposals, i + 1, info.dir)
+                            || self.neighbor_target_valid(
+                                slice,
+                                tokens,
+                                i + 1,
+                                info.dir,
+                                protected_mask,
+                                tech_mask,
+                            );
+                    }
+                    if !supported {
+                        proposals[i] = Proposal::keep(ReasonCode::ShortAmbiguousToken);
+                    }
+                }
+                Gate::ConflictSupport => {
+                    let mut both = false;
+                    if self.mode != Mode::Cautious || self.manual {
+                        let prev_idx = if i > 0 { Some(i - 1) } else { None };
+                        let next_idx = if i + 1 < n { Some(i + 1) } else { None };
+                        let prev_ok = match prev_idx {
+                            Some(p) => {
+                                self.neighbor_target_valid(slice, tokens, p, info.dir, protected_mask, tech_mask)
+                                    || self.neighbor_candidate(tokens, proposals, p, info.dir)
+                            }
+                            None => false,
+                        };
+                        let next_ok = match next_idx {
+                            Some(q) => {
+                                self.neighbor_target_valid(slice, tokens, q, info.dir, protected_mask, tech_mask)
+                                    || self.neighbor_candidate(tokens, proposals, q, info.dir)
+                            }
+                            None => false,
+                        };
+                        if prev_idx.is_some() && next_idx.is_some() {
+                            both = prev_ok && next_ok;
+                        } else if prev_idx.is_some() || next_idx.is_some() {
+                            // At a boundary, one adjacent wrong-layout neighbour is enough.
+                            both = prev_ok || next_ok;
+                        }
+                    }
+                    if !both {
+                        proposals[i] = Proposal::keep(ReasonCode::LowMarginAbstain);
+                    }
+                }
+            }
+        }
+    }
+
+    fn neighbor_candidate(
+        &self,
+        tokens: &[Token],
+        proposals: &[Proposal],
+        j: usize,
+        dir: Direction,
+    ) -> bool {
+        let _ = tokens;
+        proposals[j].convert.is_some_and(|c| c.dir == dir)
+    }
+
+    fn neighbor_target_valid(
+        &self,
+        slice: &str,
+        tokens: &[Token],
+        j: usize,
+        dir: Direction,
+        protected_mask: &[bool],
+        tech_mask: &[bool],
+    ) -> bool {
+        if protected_mask[j] || tech_mask[j] {
+            return false;
+        }
+        let t = tokens[j];
+        let text = &slice[t.start..t.end];
+        match dir {
+            Direction::UsToRu => {
+                if t.script != Script::Cyrillic {
+                    return false;
+                }
+                let lower = text.to_lowercase();
+                morph::lookup(Language::Ru, &lower).is_some()
+            }
+            Direction::RuToEn => {
+                if t.script != Script::Latin {
+                    return false;
+                }
+                let lower = text.to_ascii_lowercase();
+                morph::lookup(Language::En, &lower).is_some()
+            }
+        }
+    }
+
+    fn tech_mask(&self, slice: &str, tokens: &[Token]) -> Vec<bool> {
+        let n = tokens.len();
+        let mut mask = vec![false; n];
+        for i in 0..n {
+            for k in 1..=3usize {
+                if i + k > n {
+                    break;
+                }
+                if k > 1 && !gap_single_space(slice, tokens[i + k - 2], tokens[i + k - 1]) {
+                    break;
+                }
+                let mut phrase = String::new();
+                for (m, t) in tokens[i..i + k].iter().enumerate() {
+                    if m > 0 {
+                        phrase.push(' ');
+                    }
+                    phrase.push_str(&slice[t.start..t.end].to_lowercase());
+                }
+                if dict::is_tech(&phrase) {
+                    for m in 0..k {
+                        mask[i + m] = true;
+                    }
+                }
+            }
+        }
+        mask
+    }
+
+    fn eval_token(&self, text: &str, script: Script, is_tentative: bool) -> Proposal {
+        match script {
+            Script::Latin => self.eval_latin(text, is_tentative),
+            Script::Cyrillic => self.eval_cyrillic(text, is_tentative),
+            _ => Proposal::keep(ReasonCode::UnknownOrForeignScript),
+        }
+    }
+
+    fn eval_latin(&self, text: &str, is_tentative: bool) -> Proposal {
+        let has_mapped_punct = text.chars().any(is_mapped_letter_punct);
+        let leading_symbol = text
+            .chars()
+            .next()
+            .is_some_and(is_mapped_letter_punct);
+        let core = text.trim_matches(is_mapped_letter_punct);
+        let lower = core.to_ascii_lowercase();
+        let converted = layout::convert(text, Direction::UsToRu);
+        if converted == text {
+            return Proposal::keep(ReasonCode::UnknownOrForeignScript);
+        }
+        let conv_lower = converted.to_lowercase();
+        let orig = if lower.is_empty() {
+            None
+        } else {
+            morph::lookup(Language::En, &lower)
+        };
+        let conv = morph::lookup(Language::Ru, &conv_lower);
+        let char_len = text.chars().count();
+        match (orig, conv) {
+            (None, Some(cv)) => {
+                if self.mode == Mode::Cautious && char_len < 4 {
+                    return Proposal::keep(ReasonCode::ShortAmbiguousToken);
+                }
+                let exact = cv >= 1.0;
+                if (has_mapped_punct || leading_symbol) && !exact {
+                    return Proposal::keep(ReasonCode::LowMarginAbstain);
+                }
+                if is_tentative && !exact {
+                    return Proposal::keep(ReasonCode::LowMarginAbstain);
+                }
+                let gate = if char_len < 4 && !self.manual {
+                    Gate::ShortSupport
+                } else {
+                    Gate::Immediate
+                };
+                Proposal {
+                    convert: Some(ConvertInfo {
+                        dir: Direction::UsToRu,
+                        conf: if exact { 0.92 } else { 0.80 },
+                        reason: if exact {
+                            ReasonCode::UnambiguousDictionary
+                        } else {
+                            ReasonCode::StrongMorphology
+                        },
+                        gate,
+                    }),
+                    keep_reason: ReasonCode::NoEvidenceAbstain,
+                }
+            }
+            (Some(_), None) => Proposal::keep(ReasonCode::LowMarginAbstain),
+            (Some(_), Some(_)) => {
+                if self.mode == Mode::Cautious || is_tentative {
+                    return Proposal::keep(ReasonCode::LowMarginAbstain);
+                }
+                Proposal {
+                    convert: Some(ConvertInfo {
+                        dir: Direction::UsToRu,
+                        conf: 0.62,
+                        reason: ReasonCode::NeighborContextSupport,
+                        gate: Gate::ConflictSupport,
+                    }),
+                    keep_reason: ReasonCode::LowMarginAbstain,
+                }
+            }
+            (None, None) => {
+                if has_mapped_punct || leading_symbol {
+                    Proposal::keep(ReasonCode::LowMarginAbstain)
+                } else {
+                    self.ngram_proposal(
+                        Language::En,
+                        &lower,
+                        Language::Ru,
+                        &conv_lower,
+                        Direction::UsToRu,
+                        is_tentative,
+                        char_len,
+                    )
+                }
+            }
+        }
+    }
+
+    fn eval_cyrillic(&self, text: &str, is_tentative: bool) -> Proposal {
+        let lower = text.to_lowercase();
+        let converted = layout::convert(text, Direction::RuToEn);
+        if converted == text {
+            return Proposal::keep(ReasonCode::UnknownOrForeignScript);
+        }
+        let conv_lower = converted.to_ascii_lowercase();
+        let orig = morph::lookup(Language::Ru, &lower);
+        let conv = morph::lookup(Language::En, &conv_lower);
+        let char_len = text.chars().count();
+        match (orig, conv) {
+            (None, Some(cv)) => {
+                if self.mode == Mode::Cautious && char_len < 4 {
+                    return Proposal::keep(ReasonCode::ShortAmbiguousToken);
+                }
+                let exact = cv >= 1.0;
+                if is_tentative && !exact {
+                    return Proposal::keep(ReasonCode::LowMarginAbstain);
+                }
+                let gate = if char_len < 4 && !self.manual {
+                    Gate::ShortSupport
+                } else {
+                    Gate::Immediate
+                };
+                Proposal {
+                    convert: Some(ConvertInfo {
+                        dir: Direction::RuToEn,
+                        conf: if exact { 0.92 } else { 0.80 },
+                        reason: if exact {
+                            ReasonCode::UnambiguousDictionary
+                        } else {
+                            ReasonCode::StrongMorphology
+                        },
+                        gate,
+                    }),
+                    keep_reason: ReasonCode::NoEvidenceAbstain,
+                }
+            }
+            (Some(_), None) => Proposal::keep(ReasonCode::LowMarginAbstain),
+            (Some(_), Some(_)) => {
+                if self.mode == Mode::Cautious || is_tentative {
+                    return Proposal::keep(ReasonCode::LowMarginAbstain);
+                }
+                Proposal {
+                    convert: Some(ConvertInfo {
+                        dir: Direction::RuToEn,
+                        conf: 0.62,
+                        reason: ReasonCode::NeighborContextSupport,
+                        gate: Gate::ConflictSupport,
+                    }),
+                    keep_reason: ReasonCode::LowMarginAbstain,
+                }
+            }
+            (None, None) => self.ngram_proposal(
+                Language::Ru,
+                &lower,
+                Language::En,
+                &conv_lower,
+                Direction::RuToEn,
+                is_tentative,
+                char_len,
+            ),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ngram_proposal(
+        &self,
+        orig_lang: Language,
+        orig_lower: &str,
+        target_lang: Language,
+        target_lower: &str,
+        dir: Direction,
+        is_tentative: bool,
+        char_len: usize,
+    ) -> Proposal {
+        if is_tentative || char_len < 4 {
+            return Proposal::keep(ReasonCode::NoEvidenceAbstain);
+        }
+        if self.mode == Mode::Cautious && !self.manual {
+            return Proposal::keep(ReasonCode::LowMarginAbstain);
+        }
+        let orig_score = ngrams::score(orig_lang, orig_lower);
+        let target_score = ngrams::score(target_lang, target_lower);
+        let margin = if self.manual {
+            NGRAM_MARGIN_MANUAL
+        } else {
+            NGRAM_MARGIN_AUTO
+        };
+        if target_score - orig_score >= margin {
+            Proposal {
+                convert: Some(ConvertInfo {
+                    dir,
+                    conf: 0.56,
+                    reason: ReasonCode::NgramContextAgreement,
+                    gate: Gate::Immediate,
+                }),
+                keep_reason: ReasonCode::NoEvidenceAbstain,
+            }
+        } else {
+            Proposal::keep(ReasonCode::LowMarginAbstain)
+        }
+    }
+}
+
+fn layout_for(dir: Direction) -> LayoutId {
+    match dir {
+        Direction::UsToRu => LayoutId::RuJcuken,
+        Direction::RuToEn => LayoutId::UsQwerty,
+    }
+}
+
+fn reason_rank(reason: ReasonCode) -> u8 {
+    match reason {
+        ReasonCode::NeighborContextSupport => 4,
+        ReasonCode::NgramContextAgreement => 3,
+        ReasonCode::StrongMorphology => 2,
+        ReasonCode::UnambiguousDictionary => 1,
+        _ => 0,
+    }
+}
+
+fn gap_simple(slice: &str, from: usize, to: usize) -> bool {
+    if from > to || to > slice.len() {
+        return false;
+    }
+    let gap = slice[from..to].trim();
+    if gap.is_empty() {
+        return true;
+    }
+    gap.chars().count() == 1 && !gap.chars().all(|c| c.is_alphanumeric())
+}
+
+fn gap_single_space(slice: &str, a: Token, b: Token) -> bool {
+    let gap = &slice[a.end..b.start];
+    gap.chars().all(|c| c == ' ')
+}
+
+fn script_of(text: &str) -> Script {
+    let mut latin = false;
+    let mut cyrillic = false;
+    let mut other = false;
+    for c in text.chars() {
+        if c.is_ascii_alphabetic() {
+            latin = true;
+        } else if matches!(c, '\u{0400}'..='\u{04FF}') {
+            cyrillic = true;
+        } else if c.is_alphabetic() {
+            other = true;
+        }
+    }
+    if other || (latin && cyrillic) {
+        Script::Other
+    } else if latin {
+        Script::Latin
+    } else if cyrillic {
+        Script::Cyrillic
+    } else {
+        Script::Neutral
+    }
+}
+
+fn is_mapped_letter_punct(c: char) -> bool {
+    matches!(
+        c,
+        '[' | ']' | '{' | '}' | '`' | '~' | ';' | ':' | '\'' | '"' | ',' | '<' | '.' | '>'
+    )
+}
+
+fn tokenize(s: &str) -> Vec<Token> {
+    let chars: Vec<(usize, char)> = s.char_indices().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let n = chars.len();
+    while i < n {
+        let (start, c) = chars[i];
+        let leading_symbol = is_mapped_letter_punct(c) && {
+            let mut k = i;
+            while k < n && is_mapped_letter_punct(chars[k].1) {
+                k += 1;
+            }
+            k < n && chars[k].1.is_ascii_alphabetic()
+        };
+        let is_word_char = c.is_alphanumeric() || c == '_' || leading_symbol;
+        if is_word_char {
+            let latin_mode = leading_symbol || c.is_ascii_alphabetic();
+            let mut j = i + 1;
+            while j < n {
+                let cj = chars[j].1;
+                if cj.is_alphanumeric() || cj == '_' {
+                    j += 1;
+                    continue;
+                }
+                if (cj == '-' || cj == '\'')
+                    && j > 0
+                    && j + 1 < n
+                    && chars[j - 1].1.is_alphanumeric()
+                    && chars[j + 1].1.is_ascii_alphanumeric()
+                {
+                    j += 1;
+                    continue;
+                }
+                if latin_mode && is_mapped_letter_punct(cj) {
+                    let mut k = j;
+                    while k < n && is_mapped_letter_punct(chars[k].1) {
+                        k += 1;
+                    }
+                    if k < n && chars[k].1.is_ascii_alphanumeric() {
+                        j = k;
+                        continue;
+                    }
+                    j = k;
+                    break;
+                }
+                break;
+            }
+            let end = if j < n { chars[j].0 } else { s.len() };
+            out.push(Token {
+                start,
+                end,
+                script: script_of(&s[start..end]),
+            });
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::Action;
+
+    fn apply(fragment: &str, decision: &Decision) -> String {
+        match &decision.action {
+            Action::KeepUnchanged => fragment.to_owned(),
+            Action::Replace(rep) => {
+                let Some(slice) = rep.range.slice(fragment) else {
+                    return format!("<invalid-range:{}>", rep.expected_original);
+                };
+                let mut out = String::new();
+                out.push_str(&fragment[..rep.range.start]);
+                out.push_str(&rep.replacement);
+                out.push_str(&fragment[rep.range.end..]);
+                let _ = slice;
+                out
+            }
+        }
+    }
+
+    fn auto(fragment: &str, mode: Mode) -> Decision {
+        decide(&SmartInput {
+            fragment,
+            active_range: None,
+            current_layout: LayoutId::UsQwerty,
+            mode,
+        })
+    }
+
+    fn manual_all(fragment: &str) -> Decision {
+        decide_manual(&ManualInput {
+            fragment,
+            target_range: None,
+            cursor_utf16: fragment.encode_utf16().count(),
+            selection_utf16: None,
+            current_layout: LayoutId::UsQwerty,
+        })
+    }
+
+    #[test]
+    fn simple_words_both_directions() {
+        for mode in [Mode::Cautious, Mode::Automatic] {
+            assert_eq!(apply("ghbdtn", &auto("ghbdtn", mode)), "привет");
+            assert_eq!(apply("Ghbdtn", &auto("Ghbdtn", mode)), "Привет");
+            assert_eq!(apply("руддщ", &auto("руддщ", mode)), "hello");
+        }
+        assert_eq!(apply("ghbdtn", &manual_all("ghbdtn")), "привет");
+        assert_eq!(apply("руддщ", &manual_all("руддщ")), "hello");
+    }
+
+    #[test]
+    fn multi_word_wrong_layout() {
+        assert_eq!(
+            apply("ghjdthm ljcneg", &auto("ghjdthm ljcneg", Mode::Automatic)),
+            "проверь доступ"
+        );
+    }
+
+    #[test]
+    fn mixed_russian_with_tech_and_wrong_prefix() {
+        let text = "проверь настройки firewall yf cthdtht";
+        let d = auto(text, Mode::Automatic);
+        assert_eq!(
+            apply(text, &d),
+            "проверь настройки firewall на сервере"
+        );
+    }
+
+    #[test]
+    fn mixed_russian_with_protected_tech() {
+        let text = "ghjdthm доступ к GitHub через VPN";
+        let d = auto(text, Mode::Automatic);
+        assert_eq!(apply(text, &d), "проверь доступ к GitHub через VPN");
+    }
+
+    #[test]
+    fn keeps_valid_mixed_tech_sentence() {
+        let text = "Проверь status службы Windows Update";
+        let d = auto(text, Mode::Automatic);
+        assert!(matches!(d.action, Action::KeepUnchanged));
+    }
+
+    #[test]
+    fn vs_context_auto_and_manual() {
+        let text = "сегодня vs работаем";
+        let d = auto(text, Mode::Automatic);
+        assert_eq!(apply(text, &d), "сегодня мы работаем");
+        let dm = manual_all(text);
+        assert_eq!(apply(text, &dm), "сегодня мы работаем");
+    }
+
+    #[test]
+    fn vs_stays_without_russian_context_all_modes() {
+        let inputs = ["Windows vs Linux", "vs code", "vs"];
+        for text in inputs {
+            for mode in [Mode::Cautious, Mode::Automatic, Mode::Advanced] {
+                let d = auto(text, mode);
+                assert!(
+                    matches!(d.action, Action::KeepUnchanged),
+                    "{text} mode {mode:?} -> {d:?}"
+                );
+                let d2 = decide_online_prefix(text, LayoutId::UsQwerty, mode);
+                assert!(matches!(d2.action, Action::KeepUnchanged), "online {text}");
+            }
+            let dm = manual_all(text);
+            assert!(
+                matches!(dm.action, Action::KeepUnchanged),
+                "manual {text} -> {dm:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn short_ok_requires_manual_or_context() {
+        for mode in [Mode::Cautious, Mode::Automatic] {
+            let d = auto("щл", mode);
+            assert!(matches!(d.action, Action::KeepUnchanged), "auto {mode:?} {d:?}");
+            let on = decide_online_prefix("щл", LayoutId::RuJcuken, mode);
+            assert!(matches!(on.action, Action::KeepUnchanged), "online {mode:?}");
+        }
+        let dm = manual_all("щл");
+        assert_eq!(apply("щл", &dm), "ok");
+    }
+
+    #[test]
+    fn protected_powershell_stays_unchanged() {
+        let text = "Get-ADUser -Filter * -Properties LastLogonDate";
+        for mode in [Mode::Cautious, Mode::Automatic, Mode::Advanced] {
+            let d = auto(text, mode);
+            assert!(matches!(d.action, Action::KeepUnchanged), "{mode:?} {d:?}");
+            assert_eq!(d.reason, ReasonCode::ProtectedFragment);
+        }
+        let dm = manual_all(text);
+        assert!(matches!(dm.action, Action::KeepUnchanged));
+    }
+
+    #[test]
+    fn online_prefix_complete_and_partial() {
+        assert_eq!(
+            apply(
+                "ghbdtn ",
+                &decide_online_prefix("ghbdtn ", LayoutId::UsQwerty, Mode::Automatic)
+            ),
+            "привет "
+        );
+        assert_eq!(
+            apply(
+                "ghbdtn",
+                &decide_online_prefix("ghbdtn", LayoutId::UsQwerty, Mode::Automatic)
+            ),
+            "привет"
+        );
+        // Partial word should not be converted.
+        let partial = decide_online_prefix("ghbd", LayoutId::UsQwerty, Mode::Automatic);
+        assert!(matches!(partial.action, Action::KeepUnchanged));
+    }
+
+    #[test]
+    fn manual_mode_abstains() {
+        let text = "ghbdtn";
+        let d = auto(text, Mode::Manual);
+        assert!(matches!(d.action, Action::KeepUnchanged));
+        assert_eq!(d.reason, ReasonCode::NoEvidenceAbstain);
+    }
+
+    #[test]
+    fn valid_prose_kept() {
+        let ru = "Проверь настройки и перезапусти службу после обновления.";
+        let en = "Check the settings and restart the service after updating.";
+        for text in [ru, en] {
+            for mode in [Mode::Cautious, Mode::Automatic, Mode::Advanced] {
+                let d = auto(text, mode);
+                assert!(
+                    matches!(d.action, Action::KeepUnchanged),
+                    "{text} {mode:?} -> {d:?}"
+                );
+            }
+            let dm = manual_all(text);
+            assert!(
+                matches!(dm.action, Action::KeepUnchanged),
+                "manual {text} -> {dm:?}"
+            );
+        }
+    }
 }
