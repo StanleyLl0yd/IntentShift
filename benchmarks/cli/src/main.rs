@@ -6,9 +6,7 @@ use serde::Serialize;
 use intentshift_core::layout::{self, Direction};
 use intentshift_core::protect;
 use intentshift_core::smart::{self, ManualInput, SmartInput};
-use intentshift_core::types::{
-    Action, Decision, LayoutId, Mode, Range, Utf16Range,
-};
+use intentshift_core::types::{Action, Decision, LayoutId, Mode, Range, Utf16Range};
 use intentshift_core::{
     AppCategory, FieldContext, Intent, Replacement, SafetySettings, TextSnapshot, TextVersion,
     force_convert, utf8_to_utf16_index,
@@ -67,41 +65,321 @@ struct CuratedCase {
 }
 
 const CURATED: &[CuratedCase] = &[
-    CuratedCase { name: "ghbdtn", interface: "auto", input: "ghbdtn", expected: "привет", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "Ghbdtn", interface: "auto", input: "Ghbdtn", expected: "Привет", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "GHBDTN", interface: "auto", input: "GHBDTN", expected: "ПРИВЕТ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "ru-hello", interface: "auto", input: "руддщ", expected: "hello", keep: false, kind: "prose", direction: "ru_to_en" },
-    CuratedCase { name: "two-words", interface: "auto", input: "ghjdthm ljcneg", expected: "проверь доступ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "mixed-firewall", interface: "auto", input: "проверь настройки firewall yf cthdtht", expected: "проверь настройки firewall на сервере", keep: false, kind: "technical", direction: "en_to_ru" },
-    CuratedCase { name: "mixed-github-vpn", interface: "auto", input: "ghjdthm доступ к GitHub через VPN", expected: "проверь доступ к GitHub через VPN", keep: false, kind: "technical", direction: "en_to_ru" },
-    CuratedCase { name: "keep-windows-update", interface: "auto", input: "Проверь status службы Windows Update", expected: "Проверь status службы Windows Update", keep: true, kind: "technical", direction: "keep_ru" },
-    CuratedCase { name: "vs-context", interface: "auto", input: "сегодня vs работаем", expected: "сегодня мы работаем", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "windows-vs-linux", interface: "auto", input: "Windows vs Linux", expected: "Windows vs Linux", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "vs-code", interface: "auto", input: "vs code", expected: "vs code", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "vs-alone", interface: "auto", input: "vs", expected: "vs", keep: true, kind: "prose", direction: "keep_en" },
-    CuratedCase { name: "short-ok-auto", interface: "auto", input: "щл", expected: "щл", keep: true, kind: "prose", direction: "keep_ru" },
-    CuratedCase { name: "protected-powershell", interface: "auto", input: "Get-ADUser -Filter * -Properties LastLogonDate", expected: "Get-ADUser -Filter * -Properties LastLogonDate", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "mixed-url", interface: "auto", input: "ghjdthm https://example.com b jnrhjq afqk", expected: "проверь https://example.com и открой файл", keep: false, kind: "technical", direction: "en_to_ru" },
-    CuratedCase { name: "bash-command", interface: "auto", input: "sudo systemctl restart nginx", expected: "sudo systemctl restart nginx", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "correct-ru-prose", interface: "auto", input: "Проверь настройки и перезапусти службу после обновления.", expected: "Проверь настройки и перезапусти службу после обновления.", keep: true, kind: "prose", direction: "keep_ru" },
-    CuratedCase { name: "correct-en-prose", interface: "auto", input: "Check the settings and restart the service.", expected: "Check the settings and restart the service.", keep: true, kind: "prose", direction: "keep_en" },
-    CuratedCase { name: "url-only", interface: "auto", input: "https://github.com/example/repo?x=1", expected: "https://github.com/example/repo?x=1", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "powershell-path", interface: "auto", input: "Get-ChildItem -Path C:\\Users\\demo -Recurse", expected: "Get-ChildItem -Path C:\\Users\\demo -Recurse", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "powershell-quoted", interface: "auto", input: "powershell -NoProfile -Command \"Get-Service\"", expected: "powershell -NoProfile -Command \"Get-Service\"", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "manual-ok", interface: "manual", input: "щл", expected: "ok", keep: false, kind: "prose", direction: "ru_to_en" },
-    CuratedCase { name: "manual-two-words", interface: "manual", input: "ghjdthm ljcneg", expected: "проверь доступ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "manual-mixed", interface: "manual", input: "Проверь настройки firewall yf cthdtht", expected: "Проверь настройки firewall на сервере", keep: false, kind: "technical", direction: "en_to_ru" },
-    CuratedCase { name: "manual-protected", interface: "manual", input: "Get-ADUser -Filter * -Properties LastLogonDate", expected: "Get-ADUser -Filter * -Properties LastLogonDate", keep: true, kind: "technical", direction: "keep_en" },
-    CuratedCase { name: "online-space", interface: "online", input: "ghbdtn ", expected: "привет ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "online-word", interface: "online", input: "ghbdtn", expected: "привет", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "online-ru", interface: "online", input: "руддщ", expected: "hello", keep: false, kind: "prose", direction: "ru_to_en" },
-    CuratedCase { name: "online-short", interface: "online", input: "щл", expected: "щл", keep: true, kind: "prose", direction: "keep_ru" },
-    CuratedCase { name: "force-Ghbdtn", interface: "force_us_to_ru", input: "Ghbdtn", expected: "Привет", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "force-GHBDTN", interface: "force_us_to_ru", input: "GHBDTN", expected: "ПРИВЕТ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "force-hello", interface: "force_ru_to_en", input: "руддщ", expected: "hello", keep: false, kind: "prose", direction: "ru_to_en" },
-    CuratedCase { name: "force-ok", interface: "force_ru_to_en", input: "щл", expected: "ok", keep: false, kind: "prose", direction: "ru_to_en" },
-    CuratedCase { name: "force-words", interface: "force_us_to_ru", input: "ghjdthm ljcneg", expected: "проверь доступ", keep: false, kind: "prose", direction: "en_to_ru" },
-    CuratedCase { name: "force-server", interface: "force_us_to_ru", input: "yf cthdtht", expected: "на сервере", keep: false, kind: "prose", direction: "en_to_ru" },
+    CuratedCase {
+        name: "ghbdtn",
+        interface: "auto",
+        input: "ghbdtn",
+        expected: "привет",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "Ghbdtn",
+        interface: "auto",
+        input: "Ghbdtn",
+        expected: "Привет",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "GHBDTN",
+        interface: "auto",
+        input: "GHBDTN",
+        expected: "ПРИВЕТ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "ru-hello",
+        interface: "auto",
+        input: "руддщ",
+        expected: "hello",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "two-words",
+        interface: "auto",
+        input: "ghjdthm ljcneg",
+        expected: "проверь доступ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "mixed-firewall",
+        interface: "auto",
+        input: "проверь настройки firewall yf cthdtht",
+        expected: "проверь настройки firewall на сервере",
+        keep: false,
+        kind: "technical",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "mixed-github-vpn",
+        interface: "auto",
+        input: "ghjdthm доступ к GitHub через VPN",
+        expected: "проверь доступ к GitHub через VPN",
+        keep: false,
+        kind: "technical",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "keep-windows-update",
+        interface: "auto",
+        input: "Проверь status службы Windows Update",
+        expected: "Проверь status службы Windows Update",
+        keep: true,
+        kind: "technical",
+        direction: "keep_ru",
+    },
+    CuratedCase {
+        name: "vs-context",
+        interface: "auto",
+        input: "сегодня vs работаем",
+        expected: "сегодня мы работаем",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "windows-vs-linux",
+        interface: "auto",
+        input: "Windows vs Linux",
+        expected: "Windows vs Linux",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "vs-code",
+        interface: "auto",
+        input: "vs code",
+        expected: "vs code",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "vs-alone",
+        interface: "auto",
+        input: "vs",
+        expected: "vs",
+        keep: true,
+        kind: "prose",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "short-ok-auto",
+        interface: "auto",
+        input: "щл",
+        expected: "щл",
+        keep: true,
+        kind: "prose",
+        direction: "keep_ru",
+    },
+    CuratedCase {
+        name: "protected-powershell",
+        interface: "auto",
+        input: "Get-ADUser -Filter * -Properties LastLogonDate",
+        expected: "Get-ADUser -Filter * -Properties LastLogonDate",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "mixed-url",
+        interface: "auto",
+        input: "ghjdthm https://example.com b jnrhjq afqk",
+        expected: "проверь https://example.com и открой файл",
+        keep: false,
+        kind: "technical",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "bash-command",
+        interface: "auto",
+        input: "sudo systemctl restart nginx",
+        expected: "sudo systemctl restart nginx",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "correct-ru-prose",
+        interface: "auto",
+        input: "Проверь настройки и перезапусти службу после обновления.",
+        expected: "Проверь настройки и перезапусти службу после обновления.",
+        keep: true,
+        kind: "prose",
+        direction: "keep_ru",
+    },
+    CuratedCase {
+        name: "correct-en-prose",
+        interface: "auto",
+        input: "Check the settings and restart the service.",
+        expected: "Check the settings and restart the service.",
+        keep: true,
+        kind: "prose",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "url-only",
+        interface: "auto",
+        input: "https://github.com/example/repo?x=1",
+        expected: "https://github.com/example/repo?x=1",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "powershell-path",
+        interface: "auto",
+        input: "Get-ChildItem -Path C:\\Users\\demo -Recurse",
+        expected: "Get-ChildItem -Path C:\\Users\\demo -Recurse",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "powershell-quoted",
+        interface: "auto",
+        input: "powershell -NoProfile -Command \"Get-Service\"",
+        expected: "powershell -NoProfile -Command \"Get-Service\"",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "manual-ok",
+        interface: "manual",
+        input: "щл",
+        expected: "ok",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "manual-two-words",
+        interface: "manual",
+        input: "ghjdthm ljcneg",
+        expected: "проверь доступ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-mixed",
+        interface: "manual",
+        input: "Проверь настройки firewall yf cthdtht",
+        expected: "Проверь настройки firewall на сервере",
+        keep: false,
+        kind: "technical",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-protected",
+        interface: "manual",
+        input: "Get-ADUser -Filter * -Properties LastLogonDate",
+        expected: "Get-ADUser -Filter * -Properties LastLogonDate",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
+        name: "online-space",
+        interface: "online",
+        input: "ghbdtn ",
+        expected: "привет ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "online-word",
+        interface: "online",
+        input: "ghbdtn",
+        expected: "привет",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "online-ru",
+        interface: "online",
+        input: "руддщ",
+        expected: "hello",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "online-short",
+        interface: "online",
+        input: "щл",
+        expected: "щл",
+        keep: true,
+        kind: "prose",
+        direction: "keep_ru",
+    },
+    CuratedCase {
+        name: "force-Ghbdtn",
+        interface: "force_us_to_ru",
+        input: "Ghbdtn",
+        expected: "Привет",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "force-GHBDTN",
+        interface: "force_us_to_ru",
+        input: "GHBDTN",
+        expected: "ПРИВЕТ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "force-hello",
+        interface: "force_ru_to_en",
+        input: "руддщ",
+        expected: "hello",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "force-ok",
+        interface: "force_ru_to_en",
+        input: "щл",
+        expected: "ok",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "force-words",
+        interface: "force_us_to_ru",
+        input: "ghjdthm ljcneg",
+        expected: "проверь доступ",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "force-server",
+        interface: "force_us_to_ru",
+        input: "yf cthdtht",
+        expected: "на сервере",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
 ];
 
 #[derive(Serialize)]
@@ -457,9 +735,7 @@ fn garble(text: &str, ground: GroundScript, tech_lower: &HashSet<String>) -> Str
             } else {
                 match ground {
                     GroundScript::Ru => {
-                        let has_cyr = tok
-                            .chars()
-                            .any(|c| matches!(c, '\u{0400}'..='\u{04FF}'));
+                        let has_cyr = tok.chars().any(|c| matches!(c, '\u{0400}'..='\u{04FF}'));
                         if has_cyr {
                             out.push_str(&layout::convert(tok, Direction::RuToEn));
                         } else {
@@ -741,7 +1017,9 @@ fn evaluate_case(
                 }
                 match case.kind {
                     "prose" => record_fix(&mut acc.fix_prose, correct, abstained, violations),
-                    "technical" => record_fix(&mut acc.fix_technical, correct, abstained, violations),
+                    "technical" => {
+                        record_fix(&mut acc.fix_technical, correct, abstained, violations)
+                    }
                     _ => {}
                 }
                 if !correct {
@@ -749,7 +1027,11 @@ fn evaluate_case(
                         failures,
                         "synthetic",
                         interface,
-                        if abstained { "miss_abstain" } else { "miss_wrong" },
+                        if abstained {
+                            "miss_abstain"
+                        } else {
+                            "miss_wrong"
+                        },
                         case.direction,
                         case.kind,
                         &case.input,
@@ -851,14 +1133,8 @@ fn run_curated(failures: &mut Vec<FailureExample>) -> CuratedReport {
                 let r = apply_decision(case.input, &d);
                 (r, Some(d))
             }
-            "force_us_to_ru" => (
-                Ok(force_convert(case.input, Direction::UsToRu)),
-                None,
-            ),
-            "force_ru_to_en" => (
-                Ok(force_convert(case.input, Direction::RuToEn)),
-                None,
-            ),
+            "force_us_to_ru" => (Ok(force_convert(case.input, Direction::UsToRu)), None),
+            "force_ru_to_en" => (Ok(force_convert(case.input, Direction::RuToEn)), None),
             _ => (Err("unknown interface".to_owned()), None),
         };
         total += 1;
@@ -1028,13 +1304,8 @@ impl TextAdapter for BenchAdapter {
 
     fn undo_receipt(&mut self, receipt: &EditReceipt) -> Result<(), PlatformError> {
         let (s, e) = receipt.inserted_range_utf16;
-        let Some(byte_range) = Range::from_utf16(
-            &self.text,
-            Utf16Range {
-                start: s,
-                end: e,
-            },
-        ) else {
+        let Some(byte_range) = Range::from_utf16(&self.text, Utf16Range { start: s, end: e })
+        else {
             return Err(PlatformError::SelectionMismatch);
         };
         let Some(slice) = byte_range.slice(&self.text) else {
@@ -1136,7 +1407,10 @@ fn run_session_smoke() -> SessionSmokeReport {
         passed += 1;
     } else {
         failed += 1;
-        details.push(format!("manual-denied outcome={outcome:?} text={:?}", adapter.text));
+        details.push(format!(
+            "manual-denied outcome={outcome:?} text={:?}",
+            adapter.text
+        ));
     }
 
     // Undo restores the exact original text.
@@ -1149,9 +1423,7 @@ fn run_session_smoke() -> SessionSmokeReport {
     };
     let outcome = controller.execute(&mut adapter, &settings, Intent::AutomaticTrigger, None);
     let undo_ok = controller.undo(&mut adapter).is_ok();
-    let ok = undo_ok
-        && adapter.text == "ghbdtn"
-        && matches!(outcome, RunOutcome::Applied { .. });
+    let ok = undo_ok && adapter.text == "ghbdtn" && matches!(outcome, RunOutcome::Applied { .. });
     if ok {
         passed += 1;
     } else {
@@ -1277,7 +1549,9 @@ fn print_report(report: &Report) {
     }
     println!(
         "SessionController smoke: {}/{} passed (failed {})",
-        report.session_controller.passed, report.session_controller.cases, report.session_controller.failed
+        report.session_controller.passed,
+        report.session_controller.cases,
+        report.session_controller.failed
     );
     for d in &report.session_controller.details {
         println!("  {d}");
@@ -1465,7 +1739,13 @@ fn run(args: Args) -> Result<(), String> {
             mode: Mode::Automatic,
         });
         latencies.push(t0.elapsed().as_nanos() as u64);
-        evaluate_case("phrase_auto", case, &d_phrase, &mut acc_phrase, &mut failures);
+        evaluate_case(
+            "phrase_auto",
+            case,
+            &d_phrase,
+            &mut acc_phrase,
+            &mut failures,
+        );
 
         let t1 = Instant::now();
         let d_manual = smart::decide_manual(&ManualInput {
@@ -1484,7 +1764,13 @@ fn run(args: Args) -> Result<(), String> {
         let t2 = Instant::now();
         let d_online = smart::decide_online_prefix(&case.input, case.layout, Mode::Automatic);
         latencies.push(t2.elapsed().as_nanos() as u64);
-        evaluate_case("online_prefix", case, &d_online, &mut acc_online, &mut failures);
+        evaluate_case(
+            "online_prefix",
+            case,
+            &d_online,
+            &mut acc_online,
+            &mut failures,
+        );
     }
     let total_wall_ms = bench_start.elapsed().as_secs_f64() * 1000.0;
 
@@ -1502,11 +1788,7 @@ fn run(args: Args) -> Result<(), String> {
         p50_us: percentile(&latencies, 0.50),
         p95_us: percentile(&latencies, 0.95),
         p99_us: percentile(&latencies, 0.99),
-        max_us: latencies
-            .last()
-            .copied()
-            .unwrap_or(0) as f64
-            / 1000.0,
+        max_us: latencies.last().copied().unwrap_or(0) as f64 / 1000.0,
         total_wall_ms,
     };
 

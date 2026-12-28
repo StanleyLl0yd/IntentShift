@@ -124,19 +124,12 @@ pub fn decide_manual(input: &ManualInput<'_>) -> Decision {
     planner.run(slice)
 }
 
-pub fn decide_online_prefix(
-    prefix: &str,
-    current_layout: LayoutId,
-    mode: Mode,
-) -> Decision {
+pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) -> Decision {
     let _ = current_layout;
     if mode == Mode::Manual || prefix.is_empty() {
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
     }
-    let tentative_last = !prefix
-        .chars()
-        .last()
-        .is_some_and(|c| c.is_whitespace());
+    let tentative_last = !prefix.chars().last().is_some_and(|c| c.is_whitespace());
     let spans = protect::detect_protected(prefix);
     let planner = Planner {
         base: 0,
@@ -184,10 +177,13 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     }
     if let Some(sel) = input.selection_utf16
         && sel.start < sel.end
-        && let Some(r) = Range::from_utf16(frag, Utf16Range {
-            start: sel.start,
-            end: sel.end,
-        })
+        && let Some(r) = Range::from_utf16(
+            frag,
+            Utf16Range {
+                start: sel.start,
+                end: sel.end,
+            },
+        )
         && let Some(trimmed) = trim(r.start, r.end)
     {
         return Some(trimmed);
@@ -255,9 +251,7 @@ impl<'a> Planner<'a> {
             }
             match t.script {
                 Script::Neutral => proposals.push(Proposal::keep(ReasonCode::NoEvidenceAbstain)),
-                Script::Other => {
-                    proposals.push(Proposal::keep(ReasonCode::UnknownOrForeignScript))
-                }
+                Script::Other => proposals.push(Proposal::keep(ReasonCode::UnknownOrForeignScript)),
                 Script::Latin | Script::Cyrillic => {
                     let text = &slice[t.start..t.end];
                     let is_tentative = self.tentative_last && i + 1 == n;
@@ -269,8 +263,13 @@ impl<'a> Planner<'a> {
         self.resolve_gates(slice, &tokens, &mut proposals, &protected_mask, &tech_mask);
 
         if self.manual {
-            return self.finish_manual(slice, &tokens, &proposals, all_letter_protected,
-                has_protected_or_tech);
+            return self.finish_manual(
+                slice,
+                &tokens,
+                &proposals,
+                all_letter_protected,
+                has_protected_or_tech,
+            );
         }
 
         // Single replacement spanning the first..last converted token; non-converted
@@ -461,15 +460,27 @@ impl<'a> Planner<'a> {
                         let next_idx = if i + 1 < n { Some(i + 1) } else { None };
                         let prev_ok = match prev_idx {
                             Some(p) => {
-                                self.neighbor_target_valid(slice, tokens, p, info.dir, protected_mask, tech_mask)
-                                    || self.neighbor_candidate(tokens, proposals, p, info.dir)
+                                self.neighbor_target_valid(
+                                    slice,
+                                    tokens,
+                                    p,
+                                    info.dir,
+                                    protected_mask,
+                                    tech_mask,
+                                ) || self.neighbor_candidate(tokens, proposals, p, info.dir)
                             }
                             None => false,
                         };
                         let next_ok = match next_idx {
                             Some(q) => {
-                                self.neighbor_target_valid(slice, tokens, q, info.dir, protected_mask, tech_mask)
-                                    || self.neighbor_candidate(tokens, proposals, q, info.dir)
+                                self.neighbor_target_valid(
+                                    slice,
+                                    tokens,
+                                    q,
+                                    info.dir,
+                                    protected_mask,
+                                    tech_mask,
+                                ) || self.neighbor_candidate(tokens, proposals, q, info.dir)
                             }
                             None => false,
                         };
@@ -569,10 +580,7 @@ impl<'a> Planner<'a> {
 
     fn eval_latin(&self, text: &str, is_tentative: bool) -> Proposal {
         let has_mapped_punct = text.chars().any(is_mapped_letter_punct);
-        let leading_symbol = text
-            .chars()
-            .next()
-            .is_some_and(is_mapped_letter_punct);
+        let leading_symbol = text.chars().next().is_some_and(is_mapped_letter_punct);
         let core = text.trim_matches(is_mapped_letter_punct);
         let lower = core.to_ascii_lowercase();
         let converted = layout::convert(text, Direction::UsToRu);
@@ -945,10 +953,7 @@ mod tests {
     fn mixed_russian_with_tech_and_wrong_prefix() {
         let text = "проверь настройки firewall yf cthdtht";
         let d = auto(text, Mode::Automatic);
-        assert_eq!(
-            apply(text, &d),
-            "проверь настройки firewall на сервере"
-        );
+        assert_eq!(apply(text, &d), "проверь настройки firewall на сервере");
     }
 
     #[test]
@@ -999,9 +1004,15 @@ mod tests {
     fn short_ok_requires_manual_or_context() {
         for mode in [Mode::Cautious, Mode::Automatic] {
             let d = auto("щл", mode);
-            assert!(matches!(d.action, Action::KeepUnchanged), "auto {mode:?} {d:?}");
+            assert!(
+                matches!(d.action, Action::KeepUnchanged),
+                "auto {mode:?} {d:?}"
+            );
             let on = decide_online_prefix("щл", LayoutId::RuJcuken, mode);
-            assert!(matches!(on.action, Action::KeepUnchanged), "online {mode:?}");
+            assert!(
+                matches!(on.action, Action::KeepUnchanged),
+                "online {mode:?}"
+            );
         }
         let dm = manual_all("щл");
         assert_eq!(apply("щл", &dm), "ok");

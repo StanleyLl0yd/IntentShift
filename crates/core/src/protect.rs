@@ -26,8 +26,8 @@ pub struct ProtectedSpan {
 const COMMON_FILE_EXTS: &[&str] = &[
     "txt", "md", "yaml", "yml", "json", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml",
     "html", "htm", "css", "js", "ts", "rs", "py", "go", "java", "c", "h", "cpp", "sh", "bat",
-    "cmd", "ps1", "psm1", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "png", "jpg",
-    "jpeg", "gif", "svg", "zip", "tar", "gz", "exe", "dll", "so", "dylib", "lock", "sql", "env",
+    "cmd", "ps1", "psm1", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "png", "jpg", "jpeg",
+    "gif", "svg", "zip", "tar", "gz", "exe", "dll", "so", "dylib", "lock", "sql", "env",
 ];
 
 struct Candidate {
@@ -184,12 +184,7 @@ fn scan_code_blocks(text: &str, bytes: &[u8]) -> Vec<(usize, usize)> {
     spans
 }
 
-fn scan_json(
-    text: &str,
-    bytes: &[u8],
-    code: &[(usize, usize)],
-    out: &mut Vec<Candidate>,
-) {
+fn scan_json(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut Vec<Candidate>) {
     let mut i = 0usize;
     while i < bytes.len() {
         let b = bytes[i];
@@ -253,10 +248,7 @@ fn scan_json(
 fn scan_tags(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut Vec<Candidate>) {
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == b'<'
-            && !overlaps_any(i, i + 1, code)
-            && i + 2 < bytes.len()
-        {
+        if bytes[i] == b'<' && !overlaps_any(i, i + 1, code) && i + 2 < bytes.len() {
             let mut j = i + 1;
             if bytes[j] == b'/' {
                 j += 1;
@@ -345,8 +337,7 @@ fn scan_sql_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut V
                     }
                 }
                 if let Some(start) = found {
-                    let trimmed_end =
-                        line_start + line.trim_end().len();
+                    let trimmed_end = line_start + line.trim_end().len();
                     if trimmed_end > start {
                         out.push(Candidate {
                             start,
@@ -385,9 +376,7 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
                                     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
                                 });
                             let value_ok = !value.is_empty()
-                                && value
-                                    .bytes()
-                                    .any(|b| b.is_ascii_alphanumeric())
+                                && value.bytes().any(|b| b.is_ascii_alphanumeric())
                                 && (!value.contains(' ')
                                     || value.bytes().any(|b| {
                                         matches!(
@@ -423,7 +412,10 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
 
 fn is_ascii_path_char(b: u8) -> bool {
     b.is_ascii_alphanumeric()
-        || matches!(b, b'.' | b'_' | b'-' | b'/' | b'\\' | b'~' | b':' | b'@' | b'%' | b'+')
+        || matches!(
+            b,
+            b'.' | b'_' | b'-' | b'/' | b'\\' | b'~' | b':' | b'@' | b'%' | b'+'
+        )
 }
 
 fn classify_token(text: &str, start: usize, end: usize) -> Option<(usize, usize, ProtectedKind)> {
@@ -552,11 +544,11 @@ fn classify_core(s: &str) -> Option<ProtectedKind> {
 }
 
 const KNOWN_TLDS: &[&str] = &[
-    "com", "org", "net", "ru", "su", "io", "dev", "app", "ai", "biz", "info", "edu", "gov",
-    "mil", "int", "me", "co", "uk", "de", "fr", "es", "it", "nl", "pl", "cz", "tr", "cn", "jp",
-    "in", "br", "ca", "au", "us", "ch", "se", "no", "fi", "dk", "be", "at", "pt", "gr", "il",
-    "kr", "tw", "hk", "sg", "nz", "za", "mx", "ar", "cl", "ua", "kz", "by", "local", "internal",
-    "test", "example", "xyz", "online", "site", "tech", "cloud", "shop", "blog", "page", "pro",
+    "com", "org", "net", "ru", "su", "io", "dev", "app", "ai", "biz", "info", "edu", "gov", "mil",
+    "int", "me", "co", "uk", "de", "fr", "es", "it", "nl", "pl", "cz", "tr", "cn", "jp", "in",
+    "br", "ca", "au", "us", "ch", "se", "no", "fi", "dk", "be", "at", "pt", "gr", "il", "kr", "tw",
+    "hk", "sg", "nz", "za", "mx", "ar", "cl", "ua", "kz", "by", "local", "internal", "test",
+    "example", "xyz", "online", "site", "tech", "cloud", "shop", "blog", "page", "pro",
 ];
 
 fn valid_domain(s: &str) -> bool {
@@ -640,14 +632,21 @@ fn is_ip_or_cidr(s: &str) -> bool {
         }
     }
     // IPv6 / simplified CIDR-less IPv6
-    if addr.contains(':') && addr.bytes().all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+    if addr.contains(':')
+        && addr
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
     {
         let groups: Vec<&str> = addr.split(':').filter(|p| !p.is_empty()).collect();
         if addr.contains("::") && groups.len() >= 1 {
-            return groups.iter().all(|g| g.len() <= 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
+            return groups
+                .iter()
+                .all(|g| g.len() <= 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
         }
         if groups.len() >= 3 {
-            return groups.iter().all(|g| g.len() <= 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
+            return groups
+                .iter()
+                .all(|g| g.len() <= 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
         }
     }
     false
@@ -680,7 +679,10 @@ fn is_hash_or_token(s: &str) -> bool {
     if s.len() >= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return true;
     }
-    if s.len() >= 24 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+    if s.len() >= 24
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
         let has_digit = s.bytes().any(|b| b.is_ascii_digit());
         let has_upper = s.bytes().any(|b| b.is_ascii_uppercase());
         let has_lower = s.bytes().any(|b| b.is_ascii_lowercase());
@@ -823,9 +825,7 @@ fn is_identifier(s: &str) -> bool {
         return true;
     }
     // ALL_CAPS acronym length 2..=5 (keeps wrong-layout uppercase tokens convertible).
-    if (2..=5).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_uppercase())
-    {
+    if (2..=5).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase()) {
         return true;
     }
     false
@@ -870,14 +870,16 @@ mod tests {
 
     #[test]
     fn detects_ips_macs_versions_guids() {
-        let text = "ip 192.168.1.1/24 mac 00:1A:2B:3C:4D:5E v1.2.3 123e4567-e89b-12d3-a456-426614174000";
+        let text =
+            "ip 192.168.1.1/24 mac 00:1A:2B:3C:4D:5E v1.2.3 123e4567-e89b-12d3-a456-426614174000";
         let c = covered(text);
         assert!(c.iter().any(|s| s == "192.168.1.1/24"));
         assert!(c.iter().any(|s| s == "00:1A:2B:3C:4D:5E"));
         assert!(c.iter().any(|s| s == "v1.2.3"));
-        assert!(c
-            .iter()
-            .any(|s| s == "123e4567-e89b-12d3-a456-426614174000"));
+        assert!(
+            c.iter()
+                .any(|s| s == "123e4567-e89b-12d3-a456-426614174000")
+        );
     }
 
     #[test]
@@ -927,24 +929,38 @@ mod tests {
         assert!(c.iter().any(|s| s == "`config.yaml`"));
         assert!(c.iter().any(|s| s.contains("SELECT * FROM users;")));
         let sql = "SELECT id FROM users WHERE active = 1";
-        assert!(detect_protected(sql).iter().any(|s| s.kind == ProtectedKind::SqlOrStructured));
+        assert!(
+            detect_protected(sql)
+                .iter()
+                .any(|s| s.kind == ProtectedKind::SqlOrStructured)
+        );
     }
 
     #[test]
     fn json_and_tags_are_structured() {
         let text = "body {\"name\": \"x\", \"n\": 1} and <div class=\"a\">ok</div>";
         let spans = detect_protected(text);
-        assert!(spans.iter().any(|s| s.kind == ProtectedKind::SqlOrStructured
-            && s.range.slice(text).is_some_and(|x| x.contains("name"))));
-        assert!(spans.iter().any(|s| s.range.slice(text).is_some_and(|x| x == "<div class=\"a\">")));
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.kind == ProtectedKind::SqlOrStructured
+                    && s.range.slice(text).is_some_and(|x| x.contains("name")))
+        );
+        assert!(spans.iter().any(|s| {
+            s.range
+                .slice(text)
+                .is_some_and(|x| x == "<div class=\"a\">")
+        }));
     }
 
     #[test]
     fn russian_colon_sentence_not_yaml() {
         let text = "Проверь: всё работает нормально";
         // Cyrillic line, must not be YAML-protected.
-        assert!(!detect_protected(text)
-            .iter()
-            .any(|s| s.kind == ProtectedKind::SqlOrStructured));
+        assert!(
+            !detect_protected(text)
+                .iter()
+                .any(|s| s.kind == ProtectedKind::SqlOrStructured)
+        );
     }
 }

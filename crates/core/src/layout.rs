@@ -122,14 +122,8 @@ pub fn convert(text: &str, direction: Direction) -> String {
 
 pub fn map_char(ch: char, direction: Direction) -> Option<char> {
     match direction {
-        Direction::UsToRu => PAIRS
-            .iter()
-            .find(|(us, _)| *us == ch)
-            .map(|(_, ru)| *ru),
-        Direction::RuToEn => PAIRS
-            .iter()
-            .find(|(_, ru)| *ru == ch)
-            .map(|(us, _)| *us),
+        Direction::UsToRu => PAIRS.iter().find(|(us, _)| *us == ch).map(|(_, ru)| *ru),
+        Direction::RuToEn => PAIRS.iter().find(|(_, ru)| *ru == ch).map(|(us, _)| *us),
     }
 }
 
