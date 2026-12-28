@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="IntentShift mark on dark background">
+  <title>IntentShift</title>
+  <defs>
+    <style>
+      .k1 { fill: #16242E; stroke: #F4F7FA; stroke-width: 2.5; }
+      .k2 { fill: #0D7C86; stroke: #F4F7FA; stroke-width: 2.5; }
+      .fg { fill: #F4F7FA; }
+    </style>
+  </defs>
+  <!-- Two overlapping keycaps: Cyrillic switch and Latin target, geometric and legible at 16px -->
+  <rect x="5" y="11" width="34" height="34" rx="8" class="k1"/>
+  <rect x="25" y="19" width="34" height="34" rx="8" class="k2"/>
+  <!-- Minimal geometric glyph strokes -->
+  <path d="M14 21h12M20 21v14" stroke="#F4F7FA" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+  <path d="M34 44l6-6 6 6M40 38V27" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
