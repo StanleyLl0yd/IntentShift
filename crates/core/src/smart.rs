@@ -1078,4 +1078,13 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn c_plus_plus_unchanged_and_single_letter_words() {
+        let d = auto("C++", Mode::Automatic);
+        assert!(matches!(d.action, Action::KeepUnchanged));
+
+        let d2 = auto("z yt pyf.", Mode::Automatic);
+        assert_eq!(apply("z yt pyf.", &d2), "я не знаю");
+    }
 }

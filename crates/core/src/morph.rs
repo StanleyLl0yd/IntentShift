@@ -15,7 +15,13 @@ const RU_SUFFIXES: &[&str] = &[
 /// Dictionary/morphological evidence for a lowercase word. Strength 1.0 is an exact
 /// dictionary hit; stem-based matches are weaker so real words always win.
 pub fn lookup(lang: Language, word_lower: &str) -> Option<f64> {
-    if word_lower.len() < 2 {
+    if word_lower.chars().count() < 2 {
+        if lang == Language::Ru {
+            match word_lower {
+                "я" | "и" | "в" | "с" | "к" | "о" | "у" | "а" => return Some(1.0),
+                _ => return None,
+            }
+        }
         return None;
     }
     match lang {
