@@ -169,7 +169,9 @@ fn scan_code_blocks(text: &str, bytes: &[u8]) -> Vec<(usize, usize)> {
                 }
                 j += 1;
             }
-            if let Some(end) = found && end > k + 1 {
+            if let Some(end) = found
+                && end > k + 1
+            {
                 spans.push((k, end));
                 k = end;
                 continue;
@@ -362,45 +364,48 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
                 let raw = &text[line_start..line_end];
                 let trimmed = raw.trim();
                 let lead = raw.len() - raw.trim_start().len();
-                if !trimmed.is_empty() && !trimmed.starts_with('#') && trimmed.is_ascii()
-                    && let Some(colon) = trimmed.find(':') {
-                        let after = &trimmed[colon + 1..];
-                        if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
-                            let key = trimmed[..colon].trim();
-                            let value = after.trim();
-                            let key_ok = !key.is_empty()
-                                && !key.contains(' ')
-                                && key.bytes().all(|b| {
-                                    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
-                                });
-                            let value_ok = !value.is_empty()
-                                && value.bytes().any(|b| b.is_ascii_alphanumeric())
-                                && (!value.contains(' ')
-                                    || value.bytes().any(|b| {
-                                        matches!(
-                                            b,
-                                            b'_' | b'.'
-                                                | b':'
-                                                | b'='
-                                                | b'/'
-                                                | b'{'
-                                                | b'['
-                                                | b'"'
-                                                | b'\''
-                                                | b'#'
-                                                | b'-'
-                                        ) || b.is_ascii_digit()
-                                    }));
-                            if key_ok && value_ok {
-                                out.push(Candidate {
-                                    start: line_start + lead,
-                                    end: line_start + lead + trimmed.len(),
-                                    kind: ProtectedKind::SqlOrStructured,
-                                });
-                            }
+                if !trimmed.is_empty()
+                    && !trimmed.starts_with('#')
+                    && trimmed.is_ascii()
+                    && let Some(colon) = trimmed.find(':')
+                {
+                    let after = &trimmed[colon + 1..];
+                    if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
+                        let key = trimmed[..colon].trim();
+                        let value = after.trim();
+                        let key_ok = !key.is_empty()
+                            && !key.contains(' ')
+                            && key.bytes().all(|b| {
+                                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
+                            });
+                        let value_ok = !value.is_empty()
+                            && value.bytes().any(|b| b.is_ascii_alphanumeric())
+                            && (!value.contains(' ')
+                                || value.bytes().any(|b| {
+                                    matches!(
+                                        b,
+                                        b'_' | b'.'
+                                            | b':'
+                                            | b'='
+                                            | b'/'
+                                            | b'{'
+                                            | b'['
+                                            | b'"'
+                                            | b'\''
+                                            | b'#'
+                                            | b'-'
+                                    ) || b.is_ascii_digit()
+                                }));
+                        if key_ok && value_ok {
+                            out.push(Candidate {
+                                start: line_start + lead,
+                                end: line_start + lead + trimmed.len(),
+                                kind: ProtectedKind::SqlOrStructured,
+                            });
                         }
                     }
                 }
+            }
             line_start = pos + 1;
         }
         pos += 1;
@@ -667,7 +672,8 @@ fn is_guid(s: &str) -> bool {
 fn is_hash_or_token(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("0x")
-        && rest.len() >= 8 && rest.bytes().all(|b| b.is_ascii_hexdigit())
+        && rest.len() >= 8
+        && rest.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return true;
     }
@@ -736,7 +742,8 @@ fn is_path(s: &str) -> bool {
     // Multi-segment relative path like src/main.rs or crates/core.
     if s.contains('/') {
         let segs: Vec<&str> = s.split('/').collect();
-        if segs.len() >= 2 && segs.iter().all(|p| !p.is_empty())
+        if segs.len() >= 2
+            && segs.iter().all(|p| !p.is_empty())
             && (s.contains('.') || segs.len() >= 3)
         {
             return true;
