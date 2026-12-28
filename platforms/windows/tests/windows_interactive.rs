@@ -494,8 +494,8 @@ fn undo_receipt_restores_only_own_unmodified_insert() -> Result<(), Box<dyn std:
 
     let receipt =
         expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None))?;
-    assert_eq!(receipt.inserted_text, "Привет");
-    assert_eq!(get_edit_text(edit)?, "Привет");
+    assert_eq!(receipt.inserted_text, "привет");
+    assert_eq!(get_edit_text(edit)?, "привет");
 
     controller.undo(&mut adapter).map_err(perr)?;
     assert_eq!(get_edit_text(edit)?, "ghbdtn");
@@ -505,23 +505,23 @@ fn undo_receipt_restores_only_own_unmodified_insert() -> Result<(), Box<dyn std:
     select_edit(edit, 0, 6);
     let receipt2 =
         expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None))?;
-    assert_eq!(receipt2.inserted_text, "Привет");
-    assert_eq!(get_edit_text(edit)?, "Привет");
-    let len = "Привет".encode_utf16().count();
+    assert_eq!(receipt2.inserted_text, "привет");
+    assert_eq!(get_edit_text(edit)?, "привет");
+    let len = "привет".encode_utf16().count();
     select_edit(edit, len, len);
     send_char(edit, '!');
     pump_for(20);
-    assert_eq!(get_edit_text(edit)?, "Привет!");
+    assert_eq!(get_edit_text(edit)?, "привет!");
 
     let undo_result = controller.undo(&mut adapter);
     println!("  undo after user edit = {undo_result:?}");
     assert!(undo_result.is_err());
-    assert_eq!(get_edit_text(edit)?, "Привет!");
+    assert_eq!(get_edit_text(edit)?, "привет!");
 
     // Direct receipt undo is refused after user modification as well.
     let direct = adapter.undo_receipt(&receipt2);
     assert!(direct.is_err());
-    assert_eq!(get_edit_text(edit)?, "Привет!");
+    assert_eq!(get_edit_text(edit)?, "привет!");
     println!("[PASS] undo_receipt_restores_only_own_unmodified_insert");
     Ok(())
 }
