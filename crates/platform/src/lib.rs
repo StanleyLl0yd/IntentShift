@@ -1,3 +1,8 @@
+pub mod hotkeys;
+pub mod mock;
+pub mod profiles;
+pub mod stats;
+
 use intentshift_core::{
     Action, Decision, DenyReason, FieldContext, Intent, LayoutId, Mode, NextLayout, Permission,
     ReasonCode, Replacement, SafetySettings, TextSnapshot, TextVersion, evaluate_context,
