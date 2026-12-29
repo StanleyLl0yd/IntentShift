@@ -339,7 +339,11 @@ impl TextAdapter for Win32Adapter {
         }
         let replacement_units: Vec<u16> = replacement.replacement.encode_utf16().collect();
 
-        set_selection(control, u_range.start, u_range.end)?;
+        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
+        // so convert UTF-16 positions to EM_SEL positions.
+        let em_start = utf16_to_em_sel(&current_text, u_range.start);
+        let em_end = utf16_to_em_sel(&current_text, u_range.end);
+        set_selection(control, em_start, em_end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -463,7 +467,11 @@ impl TextAdapter for Win32Adapter {
         };
         let expected_reverted = format!("{prefix}{}{suffix}", receipt.replaced_text);
 
-        set_selection(control, start, end)?;
+        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
+        // so convert UTF-16 positions to EM_SEL positions.
+        let em_start = utf16_to_em_sel(&current_text, start);
+        let em_end = utf16_to_em_sel(&current_text, end);
+        set_selection(control, em_start, em_end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -508,7 +516,11 @@ fn read_snapshot(detail: &InspectDetail) -> Result<(TextSnapshot, LayoutId), Pla
     let control = detail.control;
     let text = read_control_text(control)?;
     let utf16_len = text.encode_utf16().count();
-    let (start, end) = get_selection(control)?;
+    let (sel_start, sel_end) = get_selection(control)?;
+    // EM_GETSEL counts CRLF as one unit; convert to UTF-16 positions in text
+    // where CRLF counts as two units, so ranges agree with WM_GETTEXT text.
+    let start = em_sel_to_utf16(&text, sel_start);
+    let end = em_sel_to_utf16(&text, sel_end);
     if start > end || end > utf16_len {
         return Err(PlatformError::SelectionMismatch);
     }
@@ -587,6 +599,42 @@ fn set_selection(control: HWND, start: usize, end: usize) -> Result<(), Platform
         return Err(PlatformError::SelectionMismatch);
     }
     Ok(())
+}
+
+/// Convert a UTF-16 position in text (where CRLF counts as 2 units) to an
+/// EM_GETSEL/EM_SETSEL position (where CRLF counts as 1 unit).
+fn utf16_to_em_sel(text: &str, utf16_pos: usize) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut em_pos = 0usize;
+    let mut i = 0usize;
+    while i < units.len() && em_pos < utf16_pos {
+        if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
+            em_pos += 1;
+            i += 2;
+        } else {
+            em_pos += 1;
+            i += 1;
+        }
+    }
+    em_pos
+}
+
+/// Convert an EM_GETSEL position (where CRLF counts as 1 unit) to a UTF-16
+/// position in text (where CRLF counts as 2 units).
+fn em_sel_to_utf16(text: &str, em_pos: usize) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut utf16_pos = 0usize;
+    let mut i = 0usize;
+    while i < units.len() && utf16_pos < em_pos {
+        if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
+            utf16_pos += 2;
+            i += 2;
+        } else {
+            utf16_pos += 1;
+            i += 1;
+        }
+    }
+    utf16_pos
 }
 
 fn replace_selection(control: HWND, text: &str) -> Result<(), PlatformError> {
