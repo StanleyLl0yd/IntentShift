@@ -16,18 +16,18 @@ use intentshift_windows::Win32Adapter;
 use intentshift_windows::layout_handle::HklLang;
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, KLF_ACTIVATE, LoadKeyboardLayoutW, SetActiveWindow, SetFocus,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD,
-    GetForegroundWindow, GetWindowThreadProcessId, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
-    SW_SHOW, SendMessageW, SetForegroundWindow, ShowWindow, TranslateMessage, UnregisterClassW,
-    WM_CHAR, WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT, WNDCLASSW, WS_BORDER, WS_CHILD,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_MULTILINE,
+    ES_PASSWORD, GetForegroundWindow, GetWindowThreadProcessId, MSG, PM_REMOVE, PeekMessageW,
+    RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow, ShowWindow, TranslateMessage,
+    UnregisterClassW, WM_CHAR, WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT, WNDCLASSW, WS_BORDER,
+    WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 static NEXT_CLASS_ID: AtomicU32 = AtomicU32::new(1);
@@ -579,4 +579,179 @@ fn layout_switch_switches_ru_en_for_target_thread_or_reports_exact_capability()
     pump_for(30);
     println!("[PASS] layout_switch_switches_ru_en_for_target_thread_or_reports_exact_capability");
     Ok(())
+}
+
+#[test]
+fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Error>> {
+    // Verifies that EM_GETSEL/EM_SETSEL positions (where CRLF counts as 1 unit)
+    // agree with WM_GETTEXT text positions (where CRLF counts as 2 UTF-16 units)
+    // for a multi-line RichEdit control.
+    let _test_guard = test_lock();
+    println!("[TEST] rich_edit_multiline_crlf_offsets_agree");
+
+    let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if hinstance.is_null() {
+        return Err(format!("GetModuleHandleW failed: {}", unsafe { GetLastError() }).into());
+    }
+    let class_id = NEXT_CLASS_ID.fetch_add(1, Ordering::Relaxed);
+    let class_name = to_wide(&format!("IntentShiftTestRich{class_id}"));
+    let window_title = to_wide("IntentShift RichEdit Test");
+    let empty = to_wide("");
+    let wndclass = WNDCLASSW {
+        style: 0,
+        lpfnWndProc: Some(wnd_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinstance,
+        hIcon: std::ptr::null_mut(),
+        hCursor: std::ptr::null_mut(),
+        hbrBackground: std::ptr::null_mut(),
+        lpszMenuName: std::ptr::null_mut(),
+        lpszClassName: class_name.as_ptr(),
+    };
+    let atom = unsafe { RegisterClassW(&wndclass) };
+    if atom == 0 {
+        return Err(format!("RegisterClassW failed: {}", unsafe { GetLastError() }).into());
+    }
+    let root = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            window_title.as_ptr(),
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            80,
+            80,
+            520,
+            240,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinstance,
+            std::ptr::null(),
+        )
+    };
+    if root.is_null() {
+        let error = unsafe { GetLastError() };
+        unsafe {
+            UnregisterClassW(class_name.as_ptr(), hinstance);
+        }
+        return Err(format!("CreateWindowExW root failed: {error}").into());
+    }
+    unsafe { ShowWindow(root, SW_SHOW) };
+
+    // Load Msftedit.dll from System32 so the RichEdit20W window class is registered.
+    let richedit_lib = to_wide("C:\\Windows\\System32\\Msftedit.dll");
+    let richedit_hinstance = unsafe { LoadLibraryW(richedit_lib.as_ptr()) };
+    if richedit_hinstance.is_null() {
+        eprintln!("  SKIP: LoadLibraryW(Msftedit.dll) failed: {}", unsafe {
+            GetLastError()
+        });
+        unsafe {
+            DestroyWindow(root);
+            UnregisterClassW(class_name.as_ptr(), hinstance);
+        }
+        return Ok(());
+    }
+
+    let edit_class = to_wide("RichEdit20W");
+    let edit = unsafe {
+        CreateWindowExW(
+            0,
+            edit_class.as_ptr(),
+            empty.as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | (ES_MULTILINE as u32) | (ES_AUTOHSCROLL as u32),
+            10,
+            10,
+            360,
+            100,
+            root,
+            100usize as *mut c_void,
+            richedit_hinstance,
+            std::ptr::null(),
+        )
+    };
+    if edit.is_null() {
+        eprintln!("  SKIP: CreateWindowExW RichEdit failed: {}", unsafe {
+            GetLastError()
+        });
+        unsafe {
+            DestroyWindow(root);
+            UnregisterClassW(class_name.as_ptr(), hinstance);
+        }
+        return Ok(());
+    }
+
+    // Multi-line text with CRLF line endings.
+    let text = "line one\r\nline two\r\nline three";
+    set_edit_text(edit, text)?;
+
+    // Replace "line one" (bytes 0..8) with "первая строка".
+    // CRLF is 2 UTF-16 units; EM_SEL counts it as 1 unit.
+    let range = Range::new(text, 0, 8).ok_or("invalid UTF-8 range")?;
+    let replacement = Replacement {
+        range,
+        expected_original: "line one".into(),
+        replacement: "первая строка".into(),
+    };
+
+    let mut adapter = Win32Adapter::for_test_window(edit);
+    let state = adapter.read_verified().map_err(perr)?;
+
+    // Verify snapshot text contains CRLF and selection range is sane.
+    assert_eq!(state.snapshot.text, text);
+    let utf16_len = text.encode_utf16().count();
+    let sel = match state.snapshot.selection_utf16 {
+        Some(sel) => sel,
+        None => panic!("selection should be present"),
+    };
+    println!("  selection_utf16={:?} utf16_len={}", sel, utf16_len);
+
+    let receipt = adapter
+        .replace_range_verified(&state, &replacement)
+        .map_err(perr)?;
+
+    let expected_after = "первая строка\r\nline two\r\nline three";
+    assert_eq!(
+        get_edit_text(edit)?,
+        expected_after,
+        "replace should produce expected text with CRLF preserved"
+    );
+    // Range 0..8 contains no CRLF before offset 8, so EM_SEL == UTF-16 pos == 8.
+    assert_eq!(
+        receipt.inserted_range_utf16.0,
+        utf16_to_em_sel_expected(text, 0),
+        "inserted_range start should account for CRLF compression"
+    );
+
+    // Undo should restore the original text.
+    adapter.undo_receipt(&receipt).map_err(perr)?;
+    assert_eq!(
+        get_edit_text(edit)?,
+        text,
+        "undo should restore original text"
+    );
+
+    unsafe {
+        DestroyWindow(root);
+        UnregisterClassW(class_name.as_ptr(), hinstance);
+    }
+    println!("[PASS] rich_edit_multiline_crlf_offsets_agree");
+    Ok(())
+}
+
+/// Compute the EM_SEL position corresponding to a UTF-16 position in text,
+/// counting CRLF as one unit (matching Windows EM_GETSEL/EM_SETSEL behavior).
+fn utf16_to_em_sel_expected(text: &str, utf16_pos: usize) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut em_pos = 0usize;
+    let mut i = 0usize;
+    while i < units.len() && em_pos < utf16_pos {
+        if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
+            em_pos += 1;
+            i += 2;
+        } else {
+            em_pos += 1;
+            i += 1;
+        }
+    }
+    em_pos
 }

@@ -339,7 +339,11 @@ impl TextAdapter for Win32Adapter {
         }
         let replacement_units: Vec<u16> = replacement.replacement.encode_utf16().collect();
 
-        set_selection(control, u_range.start, u_range.end)?;
+        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
+        // so convert UTF-16 positions to EM_SEL positions.
+        let em_start = utf16_to_em_sel(&current_text, u_range.start);
+        let em_end = utf16_to_em_sel(&current_text, u_range.end);
+        set_selection(control, em_start, em_end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -463,7 +467,11 @@ impl TextAdapter for Win32Adapter {
         };
         let expected_reverted = format!("{prefix}{}{suffix}", receipt.replaced_text);
 
-        set_selection(control, start, end)?;
+        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
+        // so convert UTF-16 positions to EM_SEL positions.
+        let em_start = utf16_to_em_sel(&current_text, start);
+        let em_end = utf16_to_em_sel(&current_text, end);
+        set_selection(control, em_start, em_end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -508,7 +516,11 @@ fn read_snapshot(detail: &InspectDetail) -> Result<(TextSnapshot, LayoutId), Pla
     let control = detail.control;
     let text = read_control_text(control)?;
     let utf16_len = text.encode_utf16().count();
-    let (start, end) = get_selection(control)?;
+    let (sel_start, sel_end) = get_selection(control)?;
+    // EM_GETSEL counts CRLF as one unit; convert to UTF-16 positions in text
+    // where CRLF counts as two units, so ranges agree with WM_GETTEXT text.
+    let start = em_sel_to_utf16(&text, sel_start);
+    let end = em_sel_to_utf16(&text, sel_end);
     if start > end || end > utf16_len {
         return Err(PlatformError::SelectionMismatch);
     }
@@ -587,6 +599,45 @@ fn set_selection(control: HWND, start: usize, end: usize) -> Result<(), Platform
         return Err(PlatformError::SelectionMismatch);
     }
     Ok(())
+}
+
+/// Convert a UTF-16 position in text (where CRLF counts as 2 units) to an
+/// EM_GETSEL/EM_SETSEL position (where CRLF counts as 1 unit).
+fn utf16_to_em_sel(text: &str, utf16_pos: usize) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut em_pos = 0usize;
+    let mut i = 0usize;
+    while i < utf16_pos && i < units.len() {
+        if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
+            em_pos += 1;
+            i += 2;
+        } else {
+            em_pos += 1;
+            i += 1;
+        }
+    }
+    em_pos
+}
+
+/// Convert an EM_GETSEL position (where CRLF counts as 1 unit) to a UTF-16
+/// position in text (where CRLF counts as 2 units).
+fn em_sel_to_utf16(text: &str, em_pos: usize) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut em_count = 0usize;
+    let mut utf16_count = 0usize;
+    let mut i = 0usize;
+    while em_count < em_pos && i < units.len() {
+        if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
+            em_count += 1;
+            utf16_count += 2;
+            i += 2;
+        } else {
+            em_count += 1;
+            utf16_count += 1;
+            i += 1;
+        }
+    }
+    utf16_count
 }
 
 fn replace_selection(control: HWND, text: &str) -> Result<(), PlatformError> {
@@ -820,4 +871,74 @@ fn content_version(text: &str) -> TextVersion {
 
 fn to_wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_to_em_sel_counts_crlf_as_one_unit() {
+        // "ab\r\ncd" — CRLF at UTF-16 positions 2-3, counts as 1 EM unit.
+        let text = "ab\r\ncd";
+        // UTF-16 pos 2 = after "ab" → EM pos 2
+        assert_eq!(utf16_to_em_sel(text, 2), 2);
+        // UTF-16 pos 4 = after "ab\r\n" → EM pos 3 (a, b, CRLF)
+        assert_eq!(utf16_to_em_sel(text, 4), 3);
+        // UTF-16 pos 6 = end → EM pos 5 (a, b, CRLF, c, d)
+        assert_eq!(utf16_to_em_sel(text, 6), 5);
+    }
+
+    #[test]
+    fn em_sel_to_utf16_counts_crlf_as_two_units() {
+        // "ab\r\ncd" — EM pos 3 = after CRLF → UTF-16 pos 4 ('c')
+        let text = "ab\r\ncd";
+        assert_eq!(em_sel_to_utf16(text, 3), 4);
+        // EM pos 2 = after "ab" → UTF-16 pos 2 ('\r')
+        assert_eq!(em_sel_to_utf16(text, 2), 2);
+        // EM pos 5 = end → UTF-16 pos 6
+        assert_eq!(em_sel_to_utf16(text, 5), 6);
+    }
+
+    #[test]
+    fn em_sel_and_utf16_are_inverses_without_crlf() {
+        let text = "hello world";
+        for i in 0..=text.len() {
+            let em = utf16_to_em_sel(text, i);
+            assert_eq!(em_sel_to_utf16(text, em), i);
+        }
+    }
+
+    #[test]
+    fn em_sel_round_trip_through_utf16_with_crlf() {
+        // Every EM position should round-trip through UTF-16 and back to the same EM position.
+        let text = "line one\r\nline two\r\nline three";
+        let max_em = utf16_to_em_sel(text, text.len());
+        for e in 0..=max_em {
+            assert_eq!(
+                utf16_to_em_sel(text, em_sel_to_utf16(text, e)),
+                e,
+                "EM position {e} should round-trip"
+            );
+        }
+    }
+
+    #[test]
+    fn utf16_positions_outside_crlf_round_trip() {
+        // UTF-16 positions outside CRLF pairs should round-trip.
+        // Positions inside CRLF (\n after \r) map to the same EM as \r, so they
+        // round-trip to the \r position — that is expected, not a bug.
+        let text = "line one\r\nline two\r\nline three";
+        let units: Vec<u16> = text.encode_utf16().collect();
+        for i in 0..=units.len() {
+            if i < units.len() && units[i] == '\n' as u16 && i > 0 && units[i - 1] == '\r' as u16 {
+                continue;
+            }
+            assert_eq!(
+                em_sel_to_utf16(text, utf16_to_em_sel(text, i)),
+                i,
+                "UTF-16 position {i} should round-trip"
+            );
+        }
+    }
 }
