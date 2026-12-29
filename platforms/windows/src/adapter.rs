@@ -910,11 +910,35 @@ mod tests {
     }
 
     #[test]
-    fn em_sel_and_utf16_are_inverses_with_crlf() {
+    fn em_sel_round_trip_through_utf16_with_crlf() {
+        // Every EM position should round-trip through UTF-16 and back to the same EM position.
         let text = "line one\r\nline two\r\nline three";
-        for i in 0..=text.len() {
-            let em = utf16_to_em_sel(text, i);
-            assert_eq!(em_sel_to_utf16(text, em), i);
+        let max_em = utf16_to_em_sel(text, text.len());
+        for e in 0..=max_em {
+            assert_eq!(
+                utf16_to_em_sel(text, em_sel_to_utf16(text, e)),
+                e,
+                "EM position {e} should round-trip"
+            );
+        }
+    }
+
+    #[test]
+    fn utf16_positions_outside_crlf_round_trip() {
+        // UTF-16 positions outside CRLF pairs should round-trip.
+        // Positions inside CRLF (\n after \r) map to the same EM as \r, so they
+        // round-trip to the \r position — that is expected, not a bug.
+        let text = "line one\r\nline two\r\nline three";
+        let units: Vec<u16> = text.encode_utf16().collect();
+        for i in 0..=units.len() {
+            if i < units.len() && units[i] == '\n' as u16 && i > 0 && units[i - 1] == '\r' as u16 {
+                continue;
+            }
+            assert_eq!(
+                em_sel_to_utf16(text, utf16_to_em_sel(text, i)),
+                i,
+                "UTF-16 position {i} should round-trip"
+            );
         }
     }
 }
