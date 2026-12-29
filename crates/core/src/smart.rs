@@ -587,6 +587,17 @@ impl<'a> Planner<'a> {
         if converted == text {
             return Proposal::keep(ReasonCode::UnknownOrForeignScript);
         }
+        let core_chars: Vec<char> = core.chars().collect();
+        if core_chars.len() == 1 && core_chars[0].is_ascii_uppercase() {
+            return Proposal::keep(ReasonCode::NoEvidenceAbstain);
+        }
+        let text_chars: Vec<char> = text.chars().collect();
+        if text_chars.len() >= 2
+            && text_chars[0].is_ascii_uppercase()
+            && text_chars[1..].iter().all(|c| !c.is_ascii_alphabetic())
+        {
+            return Proposal::keep(ReasonCode::NoEvidenceAbstain);
+        }
         let conv_lower = converted.to_lowercase();
         let orig = if lower.is_empty() {
             None
@@ -1086,5 +1097,41 @@ mod tests {
 
         let d2 = auto("z yt pyf.", Mode::Automatic);
         assert_eq!(apply("z yt pyf.", &d2), "я не знаю");
+    }
+
+    #[test]
+    fn task2_c_plus_plus_and_single_caps() {
+        let cases = ["C++", "plan B", "Vitamin C"];
+        for case in cases {
+            for mode in [Mode::Cautious, Mode::Automatic, Mode::Advanced] {
+                let d = auto(case, mode);
+                assert!(
+                    matches!(d.action, Action::KeepUnchanged),
+                    "auto {case} in {mode:?} should be unchanged, got {d:?}"
+                );
+            }
+            let dm = manual_all(case);
+            assert!(
+                matches!(dm.action, Action::KeepUnchanged),
+                "manual {case} should be unchanged, got {dm:?}"
+            );
+            let dop = decide_online_prefix(case, LayoutId::UsQwerty, Mode::Automatic);
+            assert!(
+                matches!(dop.action, Action::KeepUnchanged),
+                "online_prefix {case} should be unchanged, got {dop:?}"
+            );
+        }
+
+        // Context sentences
+        let sent1 = "gjckt hf,jnftn C++";
+        let d_sent1 = auto(sent1, Mode::Automatic);
+        assert_eq!(apply(sent1, &d_sent1), "после работает C++");
+
+        // Working normal conversions
+        let d_z = auto("z yt pyf.", Mode::Automatic);
+        assert_eq!(apply("z yt pyf.", &d_z), "я не знаю");
+
+        let d_d = auto("d ljvt", Mode::Automatic);
+        assert_eq!(apply("d ljvt", &d_d), "в доме");
     }
 }
