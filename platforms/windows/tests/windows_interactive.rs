@@ -638,8 +638,8 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
     }
     unsafe { ShowWindow(root, SW_SHOW) };
 
-    // Load Msftedit.dll so the RichEdit20W window class is registered.
-    let richedit_lib = to_wide("Msftedit.dll");
+    // Load Msftedit.dll from System32 so the RichEdit20W window class is registered.
+    let richedit_lib = to_wide("C:\\Windows\\System32\\Msftedit.dll");
     if unsafe { LoadLibraryW(richedit_lib.as_ptr()) }.is_null() {
         let error = unsafe { GetLastError() };
         unsafe {
