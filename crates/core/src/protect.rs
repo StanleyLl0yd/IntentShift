@@ -373,12 +373,29 @@ fn scan_yaml_lines(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut 
                     if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
                         let key = trimmed[..colon].trim();
                         let value = after.trim();
+                        // YAML keys and values must look like real words: they need at least
+                        // one vowel (or a digit) so wrong-layout consonant-only strings like
+                        // "ghbdtn: vbh" are not mistaken for YAML.
+                        let key_has_vowel = key.bytes().any(|b| {
+                            matches!(
+                                b.to_ascii_lowercase(),
+                                b'a' | b'e' | b'i' | b'o' | b'u' | b'y'
+                            )
+                        });
+                        let value_has_vowel_or_digit = value.bytes().any(|b| {
+                            matches!(
+                                b.to_ascii_lowercase(),
+                                b'a' | b'e' | b'i' | b'o' | b'u' | b'y'
+                            ) || b.is_ascii_digit()
+                        });
                         let key_ok = !key.is_empty()
                             && !key.contains(' ')
+                            && key_has_vowel
                             && key.bytes().all(|b| {
                                 b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
                             });
                         let value_ok = !value.is_empty()
+                            && value_has_vowel_or_digit
                             && value.bytes().any(|b| b.is_ascii_alphanumeric())
                             && (!value.contains(' ')
                                 || value.bytes().any(|b| {
