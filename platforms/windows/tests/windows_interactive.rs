@@ -695,10 +695,10 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
     // Verify snapshot text contains CRLF and selection range is sane.
     assert_eq!(state.snapshot.text, text);
     let utf16_len = text.encode_utf16().count();
-    let sel = state
-        .snapshot
-        .selection_utf16
-        .expect("selection should be present");
+    let sel = match state.snapshot.selection_utf16 {
+        Some(sel) => sel,
+        None => panic!("selection should be present"),
+    };
     println!("  selection_utf16={:?} utf16_len={}", sel, utf16_len);
 
     let receipt = adapter
