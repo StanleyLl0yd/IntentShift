@@ -1372,7 +1372,7 @@ fn run_session_smoke() -> SessionSmokeReport {
             excluded_executables: Vec::new(),
             mode: *mode,
         };
-        let outcome = controller.execute(&mut adapter, &settings, *intent, None);
+        let outcome = controller.execute(&mut adapter, &settings, *intent, None, 0);
         let ok = adapter.text == *expected
             && matches!(
                 outcome,
@@ -1397,7 +1397,7 @@ fn run_session_smoke() -> SessionSmokeReport {
         excluded_executables: Vec::new(),
         mode: Mode::Manual,
     };
-    let outcome = controller.execute(&mut adapter, &settings, Intent::AutomaticTrigger, None);
+    let outcome = controller.execute(&mut adapter, &settings, Intent::AutomaticTrigger, None, 0);
     let ok = matches!(
         outcome,
         RunOutcome::Denied {
@@ -1422,8 +1422,8 @@ fn run_session_smoke() -> SessionSmokeReport {
         excluded_executables: Vec::new(),
         mode: Mode::Automatic,
     };
-    let outcome = controller.execute(&mut adapter, &settings, Intent::AutomaticTrigger, None);
-    let undo_ok = controller.undo(&mut adapter).is_ok();
+    let outcome = controller.execute(&mut adapter, &settings, Intent::AutomaticTrigger, None, 0);
+    let undo_ok = controller.undo(&mut adapter, &settings, 0).is_ok();
     let ok = undo_ok && adapter.text == "ghbdtn" && matches!(outcome, RunOutcome::Applied { .. });
     if ok {
         passed += 1;

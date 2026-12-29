@@ -2,7 +2,9 @@ use intentshift_core::{
     AppCategory, Decision, DenyReason, FieldKind, Intent, LayoutId, Mode, NextLayout, Range,
     ReasonCode, SafetySettings, TextVersion, Utf16Range, utf16_to_utf8_index,
 };
+use intentshift_platform::hotkeys::AutoPause;
 use intentshift_platform::mock::{MockAdapter, SimEvent, WindowState};
+use intentshift_platform::profiles::{AppProfile, ProfileSet};
 use intentshift_platform::{
     Capabilities, MAX_FRAGMENT_BYTES, PlatformError, RunOutcome, SessionController, TextAdapter,
     VerifiedState,
@@ -64,7 +66,7 @@ fn assert_blocked_no_reads(
     let mut controller = SessionController::new(settings.mode);
     adapter.read_calls = 0;
     adapter.replace_calls = 0;
-    let outcome = controller.execute(adapter, settings, intent, None);
+    let outcome = controller.execute(adapter, settings, intent, None, 0);
     if matches!(outcome, RunOutcome::Applied { .. }) {
         return Err(format!("expected blocked, got applied: {outcome:?}"));
     }
@@ -227,7 +229,7 @@ fn terminal_and_ide_are_manual_only_for_automatic_trigger() -> TestResult {
 
     // Manual command in terminal IS allowed.
     let mut controller = SessionController::new(Mode::Automatic);
-    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None);
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
     assert!(!matches!(outcome, RunOutcome::Denied { .. }), "{outcome:?}");
     assert_eq!(adapter.read_calls, 1);
 
@@ -481,6 +483,7 @@ fn hung_window_never_loops_and_returns_error() -> TestResult {
         },
         Intent::ForceConvert,
         None,
+        0,
     );
     assert!(
         matches!(
@@ -534,13 +537,17 @@ fn immediate_undo_restores_exact_text_and_receipt_is_single_use() -> TestResult 
     assert!(controller.has_undoable_edit());
 
     controller
-        .undo(&mut adapter)
+        .undo(&mut adapter, &SafetySettings::default(), 0)
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(adapter.active_text(), Some("hello world"));
     assert_eq!(adapter.undo_calls, 1);
     assert_eq!(adapter.replace_calls, 1);
     assert!(!controller.has_undoable_edit());
-    assert!(controller.undo(&mut adapter).is_err());
+    assert!(
+        controller
+            .undo(&mut adapter, &SafetySettings::default(), 0)
+            .is_err()
+    );
 
     // Receipt marked undone is refused directly too.
     let mut undone = receipt.clone();
@@ -570,7 +577,11 @@ fn user_typing_after_edit_blocks_undo_and_preserves_text() -> TestResult {
     assert!(matches!(outcome, RunOutcome::Applied { .. }), "{outcome:?}");
     assert_eq!(adapter.active_text(), Some("HELLO! world"));
     let before = adapter.active_text().map(str::to_owned);
-    assert!(controller.undo(&mut adapter).is_err());
+    assert!(
+        controller
+            .undo(&mut adapter, &SafetySettings::default(), 0)
+            .is_err()
+    );
     assert_eq!(adapter.active_text(), before.as_deref());
     assert!(controller.has_undoable_edit());
     Ok(())
@@ -594,7 +605,11 @@ fn user_edit_inside_inserted_text_blocks_undo() -> TestResult {
     });
     assert_eq!(adapter.active_text(), Some("HEzLLO world"));
     let before = adapter.active_text().map(str::to_owned);
-    assert!(controller.undo(&mut adapter).is_err());
+    assert!(
+        controller
+            .undo(&mut adapter, &SafetySettings::default(), 0)
+            .is_err()
+    );
     assert_eq!(adapter.active_text(), before.as_deref());
     Ok(())
 }
@@ -616,7 +631,11 @@ fn focus_change_and_return_blocks_undo() -> TestResult {
     adapter.focus_window(2);
     adapter.focus_window(1);
     let before = adapter.active_text().map(str::to_owned);
-    assert!(controller.undo(&mut adapter).is_err());
+    assert!(
+        controller
+            .undo(&mut adapter, &SafetySettings::default(), 0)
+            .is_err()
+    );
     assert_eq!(adapter.active_text(), before.as_deref());
     assert_eq!(
         adapter.window(1).map(|w| w.text.as_str()),
@@ -644,7 +663,11 @@ fn clear_context_and_mode_change_disable_undo() -> TestResult {
             controller.set_mode(Mode::Manual);
         }
         assert!(!controller.has_undoable_edit());
-        assert!(controller.undo(&mut adapter).is_err());
+        assert!(
+            controller
+                .undo(&mut adapter, &SafetySettings::default(), 0)
+                .is_err()
+        );
         assert_eq!(adapter.active_text(), Some("HELLO world"));
     }
     Ok(())
@@ -768,6 +791,7 @@ fn oversized_fragment_is_rejected_without_panic_or_replace() -> TestResult {
         },
         Intent::ForceConvert,
         None,
+        0,
     );
     assert!(
         !matches!(outcome, RunOutcome::Applied { .. }),
@@ -867,7 +891,7 @@ fn unicode_boundaries_roundtrip_and_undo_exact_bytes() -> TestResult {
         assert_eq!(adapter.active_text(), Some(expected.as_str()));
         // Undo restores exact original bytes.
         controller
-            .undo(&mut adapter)
+            .undo(&mut adapter, &SafetySettings::default(), 0)
             .map_err(|e| format!("{e:?}"))?;
         assert_eq!(adapter.active_text(), Some(text));
     }
@@ -903,7 +927,7 @@ fn selection_replacement_collapses_caret_and_restores_selection_region() -> Test
     assert_eq!(w.cursor_utf16, 6);
     assert!(w.selection_utf16().is_none());
     controller
-        .undo(&mut adapter)
+        .undo(&mut adapter, &SafetySettings::default(), 0)
         .map_err(|e| format!("{e:?}"))?;
     assert_eq!(adapter.active_text(), Some("hello world"));
     Ok(())
@@ -1039,7 +1063,7 @@ fn randomized_edit_undo_and_race_invariants() -> TestResult {
                     let before = adapter.window(1).map(|w| w.text.clone());
                     let can_undo =
                         pending.is_some() && !user_edited_since_apply && focus_stable_since_apply;
-                    let res = controller.undo(&mut adapter);
+                    let res = controller.undo(&mut adapter, &SafetySettings::default(), 0);
                     let after = adapter.window(1).map(|w| w.text.clone());
                     if can_undo {
                         res.map_err(|e| format!("seed {seed} step {step}: undo failed: {e:?}"))?;
@@ -1176,4 +1200,173 @@ fn stale_state_cache(
         adapter.apply_event_now(SimEvent::MoveCursor { cursor_utf16: pos });
         read_state(adapter)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Task 3: profile + auto-pause integration in SessionController.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn excluded_app_by_profile_is_not_read_before_any_text_access() -> TestResult {
+    let mut profiles = ProfileSet::new();
+    let mut profile = AppProfile::new("secret.exe");
+    profile.excluded = true;
+    profiles.set(profile);
+
+    let settings = SafetySettings {
+        mode: Mode::Automatic,
+        ..Default::default()
+    };
+    let mut adapter = MockAdapter::new();
+    if let Some(w) = adapter.active_window_mut() {
+        w.exe_name = Some("secret.exe".to_owned());
+        w.text = "hello".to_owned();
+    }
+    let mut controller = SessionController::new(Mode::Automatic);
+    controller.set_profiles(profiles);
+
+    adapter.read_calls = 0;
+    adapter.replace_calls = 0;
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
+    match outcome {
+        RunOutcome::Denied { reason } => {
+            assert_eq!(reason, DenyReason::AppExcludedByProfile);
+        }
+        other => return Err(format!("unexpected {other:?}").into()),
+    }
+    assert_eq!(adapter.read_calls, 0, "excluded app must not be read");
+    assert_eq!(adapter.replace_calls, 0, "excluded app must not be written");
+    Ok(())
+}
+
+#[test]
+fn auto_pause_blocks_automatic_trigger_without_reading() -> TestResult {
+    let settings = SafetySettings {
+        mode: Mode::Automatic,
+        ..Default::default()
+    };
+    let mut adapter = MockAdapter::new();
+    if let Some(w) = adapter.active_window_mut() {
+        w.text = "ghbdtn".to_owned();
+    }
+    let mut controller = SessionController::new(Mode::Automatic);
+    controller.set_pause({
+        let mut p = AutoPause::new();
+        p.pause_for(0, 10_000);
+        p
+    });
+
+    adapter.read_calls = 0;
+    adapter.replace_calls = 0;
+    let outcome = controller.execute(
+        &mut adapter,
+        &settings,
+        Intent::AutomaticTrigger,
+        None,
+        5_000,
+    );
+    match outcome {
+        RunOutcome::Denied { reason } => {
+            assert_eq!(reason, DenyReason::ModeDisallowsAutomatic);
+        }
+        other => return Err(format!("unexpected {other:?}").into()),
+    }
+    assert_eq!(
+        adapter.read_calls, 0,
+        "paused app must not be read for automatic trigger"
+    );
+    assert_eq!(adapter.replace_calls, 0, "paused app must not be written");
+    Ok(())
+}
+
+#[test]
+fn auto_pause_does_not_block_manual_trigger() -> TestResult {
+    let settings = SafetySettings {
+        mode: Mode::Automatic,
+        ..Default::default()
+    };
+    let mut adapter = MockAdapter::new();
+    if let Some(w) = adapter.active_window_mut() {
+        w.text = "ghbdtn".to_owned();
+        w.cursor_utf16 = 6;
+    }
+    let mut controller = SessionController::new(Mode::Automatic);
+    controller.set_pause({
+        let mut p = AutoPause::new();
+        p.pause_for(0, 10_000);
+        p
+    });
+
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 5_000);
+    assert!(
+        !matches!(outcome, RunOutcome::Denied { .. }),
+        "manual trigger must work during pause: {outcome:?}"
+    );
+    assert_eq!(adapter.read_calls, 1);
+    Ok(())
+}
+
+#[test]
+fn undo_is_blocked_for_excluded_app_by_profile() -> TestResult {
+    let mut profiles = ProfileSet::new();
+    let mut profile = AppProfile::new("secret.exe");
+    profile.excluded = true;
+    profiles.set(profile);
+
+    let settings = SafetySettings {
+        mode: Mode::Automatic,
+        ..Default::default()
+    };
+    let mut adapter = MockAdapter::new();
+    if let Some(w) = adapter.active_window_mut() {
+        w.exe_name = Some("secret.exe".to_owned());
+        w.text = "hello".to_owned();
+        w.cursor_utf16 = 5;
+    }
+    let mut controller = SessionController::new(Mode::Automatic);
+    controller.set_profiles(profiles);
+
+    // Apply an edit first (should be denied since app is excluded).
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
+    assert!(matches!(outcome, RunOutcome::Denied { .. }));
+    assert!(!controller.has_undoable_edit());
+
+    // Undo with no edit should fail.
+    let res = controller.undo(&mut adapter, &settings, 0);
+    assert!(res.is_err());
+    Ok(())
+}
+
+#[test]
+fn undo_is_blocked_during_auto_pause_for_excluded_app() -> TestResult {
+    let mut profiles = ProfileSet::new();
+    let mut profile = AppProfile::new("secret.exe");
+    profile.excluded = true;
+    profiles.set(profile);
+
+    let settings = SafetySettings {
+        mode: Mode::Automatic,
+        ..Default::default()
+    };
+    let mut adapter = MockAdapter::new();
+    if let Some(w) = adapter.active_window_mut() {
+        w.exe_name = Some("secret.exe".to_owned());
+        w.text = "hello".to_owned();
+        w.cursor_utf16 = 5;
+    }
+    let mut controller = SessionController::new(Mode::Automatic);
+    controller.set_profiles(profiles);
+    controller.set_pause({
+        let mut p = AutoPause::new();
+        p.pause_for(0, 10_000);
+        p
+    });
+
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 5_000);
+    assert!(matches!(outcome, RunOutcome::Denied { .. }));
+    assert!(!controller.has_undoable_edit());
+
+    let res = controller.undo(&mut adapter, &settings, 5_000);
+    assert!(res.is_err());
+    Ok(())
 }

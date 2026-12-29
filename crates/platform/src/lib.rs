@@ -3,6 +3,8 @@ pub mod mock;
 pub mod profiles;
 pub mod stats;
 
+use crate::hotkeys::AutoPause;
+use crate::profiles::{ProfileSet, policy_for_context};
 use intentshift_core::{
     Action, Decision, DenyReason, FieldContext, Intent, LayoutId, Mode, NextLayout, Permission,
     ReasonCode, Replacement, SafetySettings, TextSnapshot, TextVersion, evaluate_context,
@@ -132,6 +134,8 @@ pub enum RunOutcome {
 pub struct SessionController {
     last_edit: Option<EditReceipt>,
     mode: Mode,
+    profiles: ProfileSet,
+    pause: AutoPause,
 }
 
 impl Default for SessionController {
@@ -145,6 +149,8 @@ impl SessionController {
         Self {
             last_edit: None,
             mode,
+            profiles: ProfileSet::new(),
+            pause: AutoPause::new(),
         }
     }
 
@@ -157,6 +163,14 @@ impl SessionController {
         if matches!(mode, Mode::Manual) {
             self.last_edit = None;
         }
+    }
+
+    pub fn set_profiles(&mut self, profiles: ProfileSet) {
+        self.profiles = profiles;
+    }
+
+    pub fn set_pause(&mut self, pause: AutoPause) {
+        self.pause = pause;
     }
 
     pub fn clear_context(&mut self) {
@@ -173,6 +187,7 @@ impl SessionController {
         settings: &SafetySettings,
         intent: Intent,
         target_range: Option<intentshift_core::Range>,
+        now_ms: u64,
     ) -> RunOutcome {
         if matches!(intent, Intent::AutomaticTrigger) && matches!(self.mode, Mode::Manual) {
             return RunOutcome::Denied {
@@ -182,11 +197,28 @@ impl SessionController {
         let mut settings = settings.clone();
         settings.mode = self.mode;
 
-        // Phase 1: pre-read permission gate. No text is read if permission is denied.
+        // Phase 0: profile + auto-pause gate BEFORE reading text.
         let pre = match adapter.inspect_before_read() {
             Ok(p) => p,
             Err(e) => return RunOutcome::Failed { error: e },
         };
+        let policy = policy_for_context(
+            &pre.context,
+            &settings,
+            pre.exe_name.as_deref(),
+            &self.profiles,
+            now_ms,
+            &self.pause,
+        );
+        if !policy.allows(intent) {
+            return RunOutcome::Denied {
+                reason: policy
+                    .deny_reason
+                    .unwrap_or(DenyReason::PasswordOrProtectedField),
+            };
+        }
+
+        // Phase 1: pre-read permission gate. No text is read if permission is denied.
         let pre_perm = pre.permission(&settings);
         if !pre_perm.allows(intent) {
             return RunOutcome::Denied {
@@ -242,7 +274,12 @@ impl SessionController {
         self.apply_decision(adapter, &state, &decision)
     }
 
-    pub fn undo(&mut self, adapter: &mut dyn TextAdapter) -> Result<(), PlatformError> {
+    pub fn undo(
+        &mut self,
+        adapter: &mut dyn TextAdapter,
+        settings: &SafetySettings,
+        now_ms: u64,
+    ) -> Result<(), PlatformError> {
         let Some(receipt) = self.last_edit.clone() else {
             return Err(PlatformError::UnsupportedCapability("no own edit to undo"));
         };
@@ -253,6 +290,20 @@ impl SessionController {
         let pre = adapter.inspect_before_read()?;
         if pre.target != receipt.target {
             return Err(PlatformError::StaleSnapshot);
+        }
+        // Profile + auto-pause gate for undo.
+        let mut settings = settings.clone();
+        settings.mode = self.mode;
+        let policy = policy_for_context(
+            &pre.context,
+            &settings,
+            pre.exe_name.as_deref(),
+            &self.profiles,
+            now_ms,
+            &self.pause,
+        );
+        if !policy.allows(Intent::ManualSmart) {
+            return Err(PlatformError::PermissionDenied);
         }
         adapter.undo_receipt(&receipt)?;
         if let Some(last) = self.last_edit.as_mut() {
