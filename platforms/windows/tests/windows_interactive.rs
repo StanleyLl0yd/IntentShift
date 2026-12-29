@@ -333,7 +333,7 @@ fn edit_read_selection_and_force_replace_roundtrip() -> Result<(), Box<dyn std::
 
     let mut controller = SessionController::new(Mode::Manual);
     let settings = SafetySettings::default();
-    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None);
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
     let receipt = expect_applied(outcome)?;
     assert_eq!(receipt.inserted_text, "Привет");
     assert_eq!(receipt.replaced_text, "Ghbdtn");
@@ -394,7 +394,7 @@ fn windows_password_and_secure_policy_never_reads_text() -> Result<(), Box<dyn s
     assert!(adapter.read_verified().is_err());
 
     let mut controller = SessionController::new(Mode::Manual);
-    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None);
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
     match outcome {
         RunOutcome::Denied { reason } => {
             assert_eq!(reason, DenyReason::PasswordOrProtectedField)
@@ -493,18 +493,18 @@ fn undo_receipt_restores_only_own_unmodified_insert() -> Result<(), Box<dyn std:
     let settings = SafetySettings::default();
 
     let receipt =
-        expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None))?;
+        expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0))?;
     assert_eq!(receipt.inserted_text, "привет");
     assert_eq!(get_edit_text(edit)?, "привет");
 
-    controller.undo(&mut adapter).map_err(perr)?;
+    controller.undo(&mut adapter, &settings, 0).map_err(perr)?;
     assert_eq!(get_edit_text(edit)?, "ghbdtn");
     println!("  undo restored original text without touching unrelated undo buffer");
 
     // Negative case: user modifies text after our edit, undo must refuse and preserve it.
     select_edit(edit, 0, 6);
     let receipt2 =
-        expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None))?;
+        expect_applied(controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0))?;
     assert_eq!(receipt2.inserted_text, "привет");
     assert_eq!(get_edit_text(edit)?, "привет");
     let len = "привет".encode_utf16().count();
@@ -513,7 +513,7 @@ fn undo_receipt_restores_only_own_unmodified_insert() -> Result<(), Box<dyn std:
     pump_for(20);
     assert_eq!(get_edit_text(edit)?, "привет!");
 
-    let undo_result = controller.undo(&mut adapter);
+    let undo_result = controller.undo(&mut adapter, &settings, 0);
     println!("  undo after user edit = {undo_result:?}");
     assert!(undo_result.is_err());
     assert_eq!(get_edit_text(edit)?, "привет!");
