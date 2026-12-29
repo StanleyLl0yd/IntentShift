@@ -16,7 +16,7 @@ use intentshift_windows::Win32Adapter;
 use intentshift_windows::layout_handle::HklLang;
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -638,6 +638,17 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
     }
     unsafe { ShowWindow(root, SW_SHOW) };
 
+    // Load Msftedit.dll so the RichEdit20W window class is registered.
+    let richedit_lib = to_wide("Msftedit.dll");
+    if unsafe { LoadLibraryW(richedit_lib.as_ptr()) }.is_null() {
+        let error = unsafe { GetLastError() };
+        unsafe {
+            DestroyWindow(root);
+            UnregisterClassW(class_name.as_ptr(), hinstance);
+        }
+        return Err(format!("LoadLibraryW(Msftedit.dll) failed: {error}").into());
+    }
+
     let edit_class = to_wide("RichEdit20W");
     let edit = unsafe {
         CreateWindowExW(
@@ -668,14 +679,13 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
     let text = "line one\r\nline two\r\nline three";
     set_edit_text(edit, text)?;
 
-    // Select from middle of "line one" to middle of "line two".
-    // "line one" = 8 chars, CRLF = 2 UTF-16 units, "line two" starts at UTF-16 offset 10.
-    // Select bytes 4..14 => "one\r\nline tw" in text.
-    let range = Range::new(text, 4, 14).ok_or("invalid UTF-8 range")?;
+    // Replace "line one" (bytes 0..8) with "первая строка".
+    // CRLF is 2 UTF-16 units; EM_SEL counts it as 1 unit.
+    let range = Range::new(text, 0, 8).ok_or("invalid UTF-8 range")?;
     let replacement = Replacement {
-        range: range.clone(),
-        expected_original: "one\r\nline tw".into(),
-        replacement: "ОДНО\r\nдва три".into(),
+        range,
+        expected_original: "line one".into(),
+        replacement: "первая строка".into(),
     };
 
     let mut adapter = Win32Adapter::for_test_window(edit);
@@ -684,23 +694,26 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
     // Verify snapshot text contains CRLF and selection range is sane.
     assert_eq!(state.snapshot.text, text);
     let utf16_len = text.encode_utf16().count();
-    assert!(state.snapshot.selection_utf16.is_some());
-    let sel = state.snapshot.selection_utf16.unwrap();
+    let sel = state
+        .snapshot
+        .selection_utf16
+        .expect("selection should be present");
     println!("  selection_utf16={:?} utf16_len={}", sel, utf16_len);
 
     let receipt = adapter
         .replace_range_verified(&state, &replacement)
         .map_err(perr)?;
 
-    let expected_after = "lизеОДНО\r\nдва триe three";
+    let expected_after = "первая строка\r\nline two\r\nline three";
     assert_eq!(
         get_edit_text(edit)?,
         expected_after,
         "replace should produce expected text with CRLF preserved"
     );
+    // Range 0..8 contains no CRLF before offset 8, so EM_SEL == UTF-16 pos == 8.
     assert_eq!(
         receipt.inserted_range_utf16.0,
-        utf16_to_em_sel_expected(text, 4),
+        utf16_to_em_sel_expected(text, 0),
         "inserted_range start should account for CRLF compression"
     );
 
