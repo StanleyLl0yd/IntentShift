@@ -648,6 +648,7 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
         }
         return Err(format!("LoadLibraryW(Msftedit.dll) failed: {error}").into());
     }
+    let richedit_hinstance = unsafe { GetModuleHandleW(to_wide("Msftedit.dll").as_ptr()) };
 
     let edit_class = to_wide("RichEdit20W");
     let edit = unsafe {
@@ -662,7 +663,7 @@ fn rich_edit_multiline_crlf_offsets_agree() -> Result<(), Box<dyn std::error::Er
             100,
             root,
             100usize as *mut c_void,
-            hinstance,
+            richedit_hinstance,
             std::ptr::null(),
         )
     };
