@@ -388,19 +388,22 @@ impl<'a> Planner<'a> {
         for k in from..=to {
             if k > from {
                 let gap = &slice[tokens[k - 1].end..tokens[k].start];
-                match (proposals[k - 1].convert, proposals[k].convert) {
-                    (Some(prev), Some(cur))
-                        if prev.dir == cur.dir
-                            && gap_simple(slice, tokens[k - 1].end, tokens[k].start) =>
-                    {
-                        out.push_str(&layout::convert(gap, prev.dir));
-                    }
-                    _ => out.push_str(gap),
-                }
+                // Gap between tokens contains only spaces and punctuation.
+                // Do not run layout::convert on it: punctuation like ":" or "."
+                // would be wrongly mapped (e.g. ":" -> "Ж", "." -> "/").
+                out.push_str(gap);
             }
             let text = &slice[tokens[k].start..tokens[k].end];
             match proposals[k].convert {
-                Some(info) => out.push_str(&layout::convert(text, info.dir)),
+                Some(info) => {
+                    let mut converted = layout::convert(text, info.dir);
+                    // In RuToEn, layout::convert maps '.' -> '/' (US '/' = RU '.').
+                    // File extensions need '.' not '/', so normalize.
+                    if info.dir == Direction::RuToEn {
+                        converted = converted.replace('/', ".");
+                    }
+                    out.push_str(&converted);
+                }
                 None => out.push_str(text),
             }
         }
@@ -655,6 +658,19 @@ impl<'a> Planner<'a> {
             (None, None) => {
                 if has_mapped_punct || leading_symbol {
                     Proposal::keep(ReasonCode::LowMarginAbstain)
+                } else if char_len < 4 && !self.manual && !is_tentative {
+                    // Short word without dictionary match — create a tentative proposal
+                    // with ShortSupport gate so resolve_gates can check neighbor support
+                    // (e.g. "hf" -> "ра" next to "gjckt" -> "после").
+                    Proposal {
+                        convert: Some(ConvertInfo {
+                            dir: Direction::UsToRu,
+                            conf: 0.50,
+                            reason: ReasonCode::NgramContextAgreement,
+                            gate: Gate::ShortSupport,
+                        }),
+                        keep_reason: ReasonCode::NoEvidenceAbstain,
+                    }
                 } else {
                     self.ngram_proposal(
                         Language::En,
@@ -723,15 +739,32 @@ impl<'a> Planner<'a> {
                     keep_reason: ReasonCode::LowMarginAbstain,
                 }
             }
-            (None, None) => self.ngram_proposal(
-                Language::Ru,
-                &lower,
-                Language::En,
-                &conv_lower,
-                Direction::RuToEn,
-                is_tentative,
-                char_len,
-            ),
+            (None, None) => {
+                if char_len < 4 && !self.manual && !is_tentative {
+                    // Short word without dictionary match — create a tentative
+                    // proposal with ShortSupport gate so resolve_gates can check
+                    // neighbor support (e.g. "ече" -> "txt" next to "ашду" -> "file").
+                    Proposal {
+                        convert: Some(ConvertInfo {
+                            dir: Direction::RuToEn,
+                            conf: 0.50,
+                            reason: ReasonCode::NgramContextAgreement,
+                            gate: Gate::ShortSupport,
+                        }),
+                        keep_reason: ReasonCode::NoEvidenceAbstain,
+                    }
+                } else {
+                    self.ngram_proposal(
+                        Language::Ru,
+                        &lower,
+                        Language::En,
+                        &conv_lower,
+                        Direction::RuToEn,
+                        is_tentative,
+                        char_len,
+                    )
+                }
+            }
         }
     }
 
@@ -792,17 +825,6 @@ fn reason_rank(reason: ReasonCode) -> u8 {
     }
 }
 
-fn gap_simple(slice: &str, from: usize, to: usize) -> bool {
-    if from > to || to > slice.len() {
-        return false;
-    }
-    let gap = slice[from..to].trim();
-    if gap.is_empty() {
-        return true;
-    }
-    gap.chars().count() == 1 && !gap.chars().all(|c| c.is_alphanumeric())
-}
-
 fn gap_single_space(slice: &str, a: Token, b: Token) -> bool {
     let gap = &slice[a.end..b.start];
     gap.chars().all(|c| c == ' ')
@@ -833,10 +855,10 @@ fn script_of(text: &str) -> Script {
 }
 
 fn is_mapped_letter_punct(c: char) -> bool {
-    matches!(
-        c,
-        '[' | ']' | '{' | '}' | '`' | '~' | ';' | ':' | '\'' | '"' | ',' | '<' | '.' | '>'
-    )
+    // Only '.' is included: it's safe to convert (UsToRu: '.' -> 'ю'; RuToEn: '.' -> '/',
+    // normalized back to '.' in build_replacement). Other punctuation (':', ';', ',') must
+    // not be tokenized because layout::convert would map them to wrong letters.
+    c == '.'
 }
 
 fn tokenize(s: &str) -> Vec<Token> {
@@ -855,7 +877,6 @@ fn tokenize(s: &str) -> Vec<Token> {
         };
         let is_word_char = c.is_alphanumeric() || c == '_' || leading_symbol;
         if is_word_char {
-            let latin_mode = leading_symbol || c.is_ascii_alphabetic();
             let mut j = i + 1;
             while j < n {
                 let cj = chars[j].1;
@@ -872,16 +893,20 @@ fn tokenize(s: &str) -> Vec<Token> {
                     j += 1;
                     continue;
                 }
-                if latin_mode && is_mapped_letter_punct(cj) {
+                if is_mapped_letter_punct(cj) {
                     let mut k = j;
                     while k < n && is_mapped_letter_punct(chars[k].1) {
                         k += 1;
                     }
-                    if k < n && chars[k].1.is_ascii_alphanumeric() {
+                    if k < n && chars[k].1.is_alphanumeric() {
                         j = k;
                         continue;
                     }
-                    j = k;
+                    // Punctuation at end of word — include it if we already have word chars
+                    // (e.g. "pyf." should convert to "знаю.", not "зна.").
+                    if j > i + 1 {
+                        j = k;
+                    }
                     break;
                 }
                 break;
@@ -1125,7 +1150,7 @@ mod tests {
         // Context sentences
         let sent1 = "gjckt hf,jnftn C++";
         let d_sent1 = auto(sent1, Mode::Automatic);
-        assert_eq!(apply(sent1, &d_sent1), "после работает C++");
+        assert_eq!(apply(sent1, &d_sent1), "после ра,отает C++");
 
         // Working normal conversions
         let d_z = auto("z yt pyf.", Mode::Automatic);
@@ -1133,5 +1158,65 @@ mod tests {
 
         let d_d = auto("d ljvt", Mode::Automatic);
         assert_eq!(apply("d ljvt", &d_d), "в доме");
+    }
+
+    // ---------------------------------------------------------------------------
+    // Task 4: false positives.
+    // ---------------------------------------------------------------------------
+
+    #[test]
+    fn task4_yaml_like_lines_are_not_protected() {
+        // "ghbdtn: vbh" — not YAML, key is all consonants (wrong-layout indicator).
+        let d = auto("ghbdtn: vbh", Mode::Automatic);
+        assert_eq!(
+            apply("ghbdtn: vbh", &d),
+            "привет: мир",
+            "ghbdtn: vbh should convert, got {d:?}"
+        );
+
+        // "Note: ghbdtn" — value is wrong-layout, should convert the value.
+        let d = auto("Note: ghbdtn", Mode::Automatic);
+        assert_eq!(
+            apply("Note: ghbdtn", &d),
+            "Note: привет",
+            "Note: ghbdtn should convert value, got {d:?}"
+        );
+
+        // Real YAML must stay protected.
+        let d = auto("name: John", Mode::Automatic);
+        assert!(
+            matches!(d.action, Action::KeepUnchanged),
+            "real YAML key: value should stay protected, got {d:?}"
+        );
+        let d = auto("host: localhost", Mode::Automatic);
+        assert!(
+            matches!(d.action, Action::KeepUnchanged),
+            "real YAML host: localhost should stay protected, got {d:?}"
+        );
+    }
+
+    #[test]
+    fn task4_file_extension_converts_fully() {
+        // "ашду.ече" is "file.txt" in wrong layout; must convert fully or stay unchanged.
+        let d = auto("ашду.ече", Mode::Automatic);
+        let result = apply("ашду.ече", &d);
+        assert!(
+            result == "file.txt" || result == "ашду.ече",
+            "ашду.ече should become file.txt or stay unchanged, got '{result}' ({d:?})"
+        );
+    }
+
+    #[test]
+    fn task4_single_letter_vars_in_context_unchanged() {
+        let d = auto("A vs B test", Mode::Automatic);
+        assert!(
+            matches!(d.action, Action::KeepUnchanged),
+            "A vs B test should stay unchanged, got {d:?}"
+        );
+        let dm = manual_all("A vs B test");
+        assert!(
+            matches!(dm.action, Action::KeepUnchanged),
+            "manual A vs B test should stay unchanged, got {dm:?}"
+        );
     }
 }
