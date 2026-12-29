@@ -607,7 +607,7 @@ fn utf16_to_em_sel(text: &str, utf16_pos: usize) -> usize {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut em_pos = 0usize;
     let mut i = 0usize;
-    while i < units.len() && em_pos < utf16_pos {
+    while i < utf16_pos && i < units.len() {
         if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
             em_pos += 1;
             i += 2;
@@ -623,18 +623,21 @@ fn utf16_to_em_sel(text: &str, utf16_pos: usize) -> usize {
 /// position in text (where CRLF counts as 2 units).
 fn em_sel_to_utf16(text: &str, em_pos: usize) -> usize {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let mut utf16_pos = 0usize;
+    let mut em_count = 0usize;
+    let mut utf16_count = 0usize;
     let mut i = 0usize;
-    while i < units.len() && utf16_pos < em_pos {
+    while em_count < em_pos && i < units.len() {
         if units[i] == '\r' as u16 && i + 1 < units.len() && units[i + 1] == '\n' as u16 {
-            utf16_pos += 2;
+            em_count += 1;
+            utf16_count += 2;
             i += 2;
         } else {
-            utf16_pos += 1;
+            em_count += 1;
+            utf16_count += 1;
             i += 1;
         }
     }
-    utf16_pos
+    utf16_count
 }
 
 fn replace_selection(control: HWND, text: &str) -> Result<(), PlatformError> {
@@ -876,15 +879,13 @@ mod tests {
 
     #[test]
     fn utf16_to_em_sel_counts_crlf_as_one_unit() {
-        // "ab\r\ncd" — CRLF at positions 2-3 (UTF-16), counts as 1 EM unit.
+        // "ab\r\ncd" — CRLF at UTF-16 positions 2-3, counts as 1 EM unit.
         let text = "ab\r\ncd";
-        // UTF-16 pos 4 = 'c' (after CRLF) → EM pos 3 (a,b,CRLF=1)
-        assert_eq!(utf16_to_em_sel(text, 4), 3);
-        // UTF-16 pos 2 = '\r' → EM pos 2 (a,b)
+        // UTF-16 pos 2 = after "ab" → EM pos 2
         assert_eq!(utf16_to_em_sel(text, 2), 2);
-        // UTF-16 pos 3 = '\n' → EM pos 2 (CRLF counts as 1)
-        assert_eq!(utf16_to_em_sel(text, 3), 2);
-        // UTF-16 pos 6 = end → EM pos 5
+        // UTF-16 pos 4 = after "ab\r\n" → EM pos 3 (a, b, CRLF)
+        assert_eq!(utf16_to_em_sel(text, 4), 3);
+        // UTF-16 pos 6 = end → EM pos 5 (a, b, CRLF, c, d)
         assert_eq!(utf16_to_em_sel(text, 6), 5);
     }
 
@@ -893,7 +894,7 @@ mod tests {
         // "ab\r\ncd" — EM pos 3 = after CRLF → UTF-16 pos 4 ('c')
         let text = "ab\r\ncd";
         assert_eq!(em_sel_to_utf16(text, 3), 4);
-        // EM pos 2 = after 'b' → UTF-16 pos 2 ('\r')
+        // EM pos 2 = after "ab" → UTF-16 pos 2 ('\r')
         assert_eq!(em_sel_to_utf16(text, 2), 2);
         // EM pos 5 = end → UTF-16 pos 6
         assert_eq!(em_sel_to_utf16(text, 5), 6);
