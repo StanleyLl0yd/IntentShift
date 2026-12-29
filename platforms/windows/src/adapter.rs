@@ -869,3 +869,51 @@ fn content_version(text: &str) -> TextVersion {
 fn to_wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_to_em_sel_counts_crlf_as_one_unit() {
+        // "ab\r\ncd" — CRLF at positions 2-3 (UTF-16), counts as 1 EM unit.
+        let text = "ab\r\ncd";
+        // UTF-16 pos 4 = 'c' (after CRLF) → EM pos 3 (a,b,CRLF=1)
+        assert_eq!(utf16_to_em_sel(text, 4), 3);
+        // UTF-16 pos 2 = '\r' → EM pos 2 (a,b)
+        assert_eq!(utf16_to_em_sel(text, 2), 2);
+        // UTF-16 pos 3 = '\n' → EM pos 2 (CRLF counts as 1)
+        assert_eq!(utf16_to_em_sel(text, 3), 2);
+        // UTF-16 pos 6 = end → EM pos 5
+        assert_eq!(utf16_to_em_sel(text, 6), 5);
+    }
+
+    #[test]
+    fn em_sel_to_utf16_counts_crlf_as_two_units() {
+        // "ab\r\ncd" — EM pos 3 = after CRLF → UTF-16 pos 4 ('c')
+        let text = "ab\r\ncd";
+        assert_eq!(em_sel_to_utf16(text, 3), 4);
+        // EM pos 2 = after 'b' → UTF-16 pos 2 ('\r')
+        assert_eq!(em_sel_to_utf16(text, 2), 2);
+        // EM pos 5 = end → UTF-16 pos 6
+        assert_eq!(em_sel_to_utf16(text, 5), 6);
+    }
+
+    #[test]
+    fn em_sel_and_utf16_are_inverses_without_crlf() {
+        let text = "hello world";
+        for i in 0..=text.len() {
+            let em = utf16_to_em_sel(text, i);
+            assert_eq!(em_sel_to_utf16(text, em), i);
+        }
+    }
+
+    #[test]
+    fn em_sel_and_utf16_are_inverses_with_crlf() {
+        let text = "line one\r\nline two\r\nline three";
+        for i in 0..=text.len() {
+            let em = utf16_to_em_sel(text, i);
+            assert_eq!(em_sel_to_utf16(text, em), i);
+        }
+    }
+}
