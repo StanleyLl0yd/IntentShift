@@ -1215,7 +1215,7 @@ mod tests {
         // Context sentences
         let sent1 = "gjckt hf,jnftn C++";
         let d_sent1 = auto(sent1, Mode::Automatic);
-        assert_eq!(apply(sent1, &d_sent1), "после ра,отает C++");
+        assert_eq!(apply(sent1, &d_sent1), "после работает C++");
 
         // Working normal conversions
         let d_z = auto("z yt pyf.", Mode::Automatic);
