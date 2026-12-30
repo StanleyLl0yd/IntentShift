@@ -1509,10 +1509,7 @@ fn print_report(report: &Report) {
     );
     println!(
         "platform: {}/{}  samples: {}  seed: {}",
-        report.metadata.os,
-        report.metadata.arch,
-        report.metadata.samples,
-        report.metadata.seed
+        report.metadata.os, report.metadata.arch, report.metadata.samples, report.metadata.seed
     );
     println!(
         "\nCurated: {}/{} passed, keep false positives: {}, protected violations: {}",
