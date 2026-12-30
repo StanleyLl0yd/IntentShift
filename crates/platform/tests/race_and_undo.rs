@@ -1370,3 +1370,100 @@ fn undo_is_blocked_during_auto_pause_for_excluded_app() -> TestResult {
     assert!(res.is_err());
     Ok(())
 }
+
+#[test]
+fn force_is_bounded_by_the_caret_and_pause_clears_undo() {
+    let mut adapter = MockAdapter::new();
+    let window = adapter.add_safe_window(2, "😀 hello ghbdtn tail");
+    window.cursor_utf16 = 15;
+    let mut controller = SessionController::default();
+    let settings = SafetySettings::default();
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
+    assert!(matches!(outcome, RunOutcome::Applied { .. }));
+    assert_eq!(adapter.active_text(), Some("😀 hello привет tail"));
+    assert!(controller.has_undoable_edit());
+    let mut pause = AutoPause::new();
+    pause.pause_for(0, 100);
+    controller.set_pause(pause);
+    assert!(!controller.has_undoable_edit());
+}
+
+#[test]
+fn automatic_trigger_preserves_both_sides_and_space() -> TestResult {
+    let mut adapter = MockAdapter::new();
+    let window = adapter.add_safe_window(2, "ghbdtn hello ghbdtn ghbdtn");
+    window.cursor_utf16 = 20;
+    let mut controller = SessionController::new(Mode::Automatic);
+    let settings = SafetySettings::default();
+    let intent = Intent::AutomaticTrigger;
+    let outcome = controller.execute(&mut adapter, &settings, intent, None, 0);
+    assert!(matches!(outcome, RunOutcome::Applied { .. }));
+    assert_eq!(adapter.active_text(), Some("ghbdtn hello привет ghbdtn"));
+    assert_eq!(adapter.window(2).ok_or("window")?.cursor_utf16, 20);
+    controller
+        .undo(&mut adapter, &settings, 1)
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(adapter.active_text(), Some("ghbdtn hello ghbdtn ghbdtn"));
+    Ok(())
+}
+
+#[test]
+fn invalid_scopes_never_expand_to_the_whole_field() {
+    let settings = SafetySettings::default();
+    let mut controller = SessionController::new(Mode::Automatic);
+    let invalid = Range { start: 1, end: 99 };
+    for intent in [
+        Intent::AutomaticTrigger,
+        Intent::ManualSmart,
+        Intent::ForceConvert,
+    ] {
+        let mut adapter = MockAdapter::new();
+        adapter.add_safe_window(2, "ghbdtn").cursor_utf16 = 0;
+        controller.execute(&mut adapter, &settings, intent, None, 0);
+        adapter.add_safe_window(3, "ghbdtn");
+        controller.execute(&mut adapter, &settings, intent, Some(invalid), 0);
+        assert_eq!(adapter.replace_calls, 0);
+    }
+}
+
+#[test]
+fn growth_limit_is_checked_before_writing() {
+    let mut controller = SessionController::default();
+    let settings = SafetySettings::default();
+    for extra in [0, 1] {
+        let mut adapter = MockAdapter::new();
+        let padding = " ".repeat(MAX_FRAGMENT_BYTES - "привет".len() + extra);
+        let input = format!("{padding}ghbdtn");
+        adapter.add_safe_window(2, &input);
+        let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
+        if extra == 0 {
+            assert!(matches!(outcome, RunOutcome::Applied { .. }));
+            assert_eq!(adapter.active_text().map(str::len), Some(MAX_FRAGMENT_BYTES));
+        } else {
+            assert!(matches!(outcome, RunOutcome::Failed { .. }));
+            assert_eq!(adapter.replace_calls, 0);
+            assert_eq!(adapter.active_text(), Some(input.as_str()));
+        }
+    }
+}
+
+#[test]
+fn focus_change_after_write_never_switches_the_new_window() {
+    let mut adapter = MockAdapter::new();
+    adapter.add_safe_window(2, "ghbdtn");
+    adapter.schedule_after_replace(SimEvent::FocusOtherWindow { window_id: 1 });
+    let settings = SafetySettings::default();
+    let mut controller = SessionController::default();
+    let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
+    assert!(matches!(
+        outcome,
+        RunOutcome::Applied {
+            next_layout_applied: false,
+            layout_switch_error: Some(PlatformError::StaleSnapshot),
+            ..
+        }
+    ));
+    assert_eq!(adapter.text(2), Some("привет"));
+    assert_eq!(adapter.switch_layout_calls, 0);
+    assert!(!controller.has_undoable_edit());
+}

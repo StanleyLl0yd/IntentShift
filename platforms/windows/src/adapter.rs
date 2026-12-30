@@ -27,8 +27,8 @@ use windows_sys::Win32::UI::Input::Ime::{
     GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetActiveWindow, GetFocus, GetKeyboardLayout, HKL, IsWindowEnabled, KLF_ACTIVATE,
-    KLF_SUBSTITUTE_OK, LoadKeyboardLayoutW,
+    GetFocus, GetKeyboardLayout, HKL, IsWindowEnabled, KLF_ACTIVATE, KLF_SUBSTITUTE_OK,
+    LoadKeyboardLayoutW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_MULTILINE, ES_PASSWORD, GA_ROOT, GUITHREADINFO, GWL_STYLE, GetAncestor, GetClassNameW,
@@ -132,7 +132,6 @@ impl Win32Adapter {
         let mut root_pid = 0u32;
         let root_thread = unsafe { GetWindowThreadProcessId(root, &mut root_pid) };
         let foreground = unsafe { GetForegroundWindow() };
-        let active = unsafe { GetActiveWindow() };
         let same_thread_focus = unsafe { GetFocus() };
         let gui_focus = if root_thread != 0 {
             gui_thread_focus(root_thread)
@@ -152,11 +151,10 @@ impl Win32Adapter {
             std::ptr::null_mut()
         };
 
-        let foreground_ok = foreground.is_null()
-            || foreground == root
-            || foreground == target
-            || unsafe { GetAncestor(foreground, GA_ROOT) } == root
-            || active == root;
+        let foreground_ok = !foreground.is_null()
+            && (foreground == root
+                || foreground == target
+                || unsafe { GetAncestor(foreground, GA_ROOT) } == root);
 
         let (control, focus_matches) = if target_is_edit {
             (target, focus_candidate == target)
@@ -322,11 +320,14 @@ impl TextAdapter for Win32Adapter {
         self.verify_still_current(expected, replacement.range, &replacement.expected_original)?;
         let detail = self.inspect_detail()?;
         ensure_readable(&detail.pre)?;
-        if detail.pre.target != expected.pre.target {
+        if detail.pre != expected.pre {
             return Err(PlatformError::StaleSnapshot);
         }
         let control = detail.control;
         let current_text = read_control_text(control)?;
+        if current_text != expected.snapshot.text {
+            return Err(PlatformError::StaleSnapshot);
+        }
         let Some(u_range) = replacement.range.to_utf16(&current_text) else {
             return Err(PlatformError::SelectionMismatch);
         };
@@ -337,13 +338,11 @@ impl TextAdapter for Win32Adapter {
         {
             return Err(PlatformError::StaleSnapshot);
         }
-        let replacement_units: Vec<u16> = replacement.replacement.encode_utf16().collect();
-
-        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
-        // so convert UTF-16 positions to EM_SEL positions.
-        let em_start = utf16_to_em_sel(&current_text, u_range.start);
-        let em_end = utf16_to_em_sel(&current_text, u_range.end);
-        set_selection(control, em_start, em_end)?;
+        let retained = current_text.len() - replacement.expected_original.len();
+        if replacement.replacement.len() > MAX_FRAGMENT_BYTES - retained {
+            return Err(PlatformError::UnsupportedCapability("result too large"));
+        }
+        select_range(control, &current_text, u_range.start, u_range.end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -360,6 +359,7 @@ impl TextAdapter for Win32Adapter {
         if after_text != expected_after {
             return Err(PlatformError::Os("post-replace text mismatch".into()));
         }
+        let replacement_units: Vec<u16> = replacement.replacement.encode_utf16().collect();
         let after_units: Vec<u16> = after_text.encode_utf16().collect();
         let inserted_start = u_range.start;
         let inserted_end = inserted_start + replacement_units.len();
@@ -467,11 +467,7 @@ impl TextAdapter for Win32Adapter {
         };
         let expected_reverted = format!("{prefix}{}{suffix}", receipt.replaced_text);
 
-        // current_text may contain CRLF; EM_SETSEL counts CRLF as one unit,
-        // so convert UTF-16 positions to EM_SEL positions.
-        let em_start = utf16_to_em_sel(&current_text, start);
-        let em_end = utf16_to_em_sel(&current_text, end);
-        set_selection(control, em_start, em_end)?;
+        select_range(control, &current_text, start, end)?;
         if read_control_text(control)? != current_text {
             return Err(PlatformError::StaleSnapshot);
         }
@@ -517,10 +513,16 @@ fn read_snapshot(detail: &InspectDetail) -> Result<(TextSnapshot, LayoutId), Pla
     let text = read_control_text(control)?;
     let utf16_len = text.encode_utf16().count();
     let (sel_start, sel_end) = get_selection(control)?;
-    // EM_GETSEL counts CRLF as one unit; convert to UTF-16 positions in text
-    // where CRLF counts as two units, so ranges agree with WM_GETTEXT text.
-    let start = em_sel_to_utf16(&text, sel_start);
-    let end = em_sel_to_utf16(&text, sel_end);
+    let (start, end) = if uses_crlf_offsets(control)? {
+        (sel_start, sel_end)
+    } else {
+        let start = em_sel_to_utf16(&text, sel_start);
+        let end = em_sel_to_utf16(&text, sel_end);
+        if utf16_to_em_sel(&text, start) != sel_start || utf16_to_em_sel(&text, end) != sel_end {
+            return Err(PlatformError::SelectionMismatch);
+        }
+        (start, end)
+    };
     if start > end || end > utf16_len {
         return Err(PlatformError::SelectionMismatch);
     }
@@ -599,6 +601,26 @@ fn set_selection(control: HWND, start: usize, end: usize) -> Result<(), Platform
         return Err(PlatformError::SelectionMismatch);
     }
     Ok(())
+}
+
+fn uses_crlf_offsets(control: HWND) -> Result<bool, PlatformError> {
+    match window_class_name(control).to_ascii_lowercase().as_str() {
+        "edit" => Ok(true),
+        "richedit20w" | "richedit50w" => Ok(false),
+        _ => Err(PlatformError::FieldNotReadable),
+    }
+}
+
+fn select_range(control: HWND, text: &str, start: usize, end: usize) -> Result<(), PlatformError> {
+    if uses_crlf_offsets(control)? {
+        return set_selection(control, start, end);
+    }
+    let a = utf16_to_em_sel(text, start);
+    let b = utf16_to_em_sel(text, end);
+    if em_sel_to_utf16(text, a) != start || em_sel_to_utf16(text, b) != end {
+        return Err(PlatformError::SelectionMismatch);
+    }
+    set_selection(control, a, b)
 }
 
 /// Convert a UTF-16 position in text (where CRLF counts as 2 units) to an
@@ -792,7 +814,7 @@ fn window_class_name(hwnd: HWND) -> String {
 fn is_edit_class(class_name: &str) -> bool {
     matches!(
         class_name.to_ascii_lowercase().as_str(),
-        "edit" | "richedit" | "richedit20w" | "richedit20a" | "richedit50w" | "richedit50a"
+        "edit" | "richedit20w" | "richedit50w"
     )
 }
 
