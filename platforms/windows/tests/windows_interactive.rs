@@ -156,6 +156,11 @@ impl TestWindow {
         };
         let edit_style =
             WS_CHILD | WS_VISIBLE | WS_BORDER | (ES_AUTOHSCROLL as u32) | first_edit_extra_style;
+        let height = if edit_style & ES_MULTILINE as u32 != 0 {
+            120
+        } else {
+            28
+        };
         let edit_class = to_wide("Edit");
         let edit = unsafe {
             CreateWindowExW(
@@ -166,7 +171,7 @@ impl TestWindow {
                 10,
                 10,
                 360,
-                28,
+                height,
                 root,
                 100usize as *mut c_void,
                 hinstance,
@@ -603,9 +608,11 @@ fn check_multiline(
         expected_original: "ghbdtn".into(),
         replacement: "привет".into(),
     };
-    let receipt = adapter
-        .replace_range_verified(&state, &replacement)
-        .map_err(perr)?;
+    let result = adapter.replace_range_verified(&state, &replacement);
+    if result.is_err() {
+        eprintln!("fixture text: {:?}", get_edit_text(edit)?);
+    }
+    let receipt = result.map_err(perr)?;
     assert_eq!(get_edit_text(edit)?, "A😀\r\nB\r\nпривет tail");
     assert_eq!(receipt.inserted_range_utf16, (8, 14));
     adapter.undo_receipt(&receipt).map_err(perr)?;

@@ -1872,7 +1872,13 @@ mod tests {
             );
             protected_changes(input, &decision)
         };
-        assert_eq!(score("привет https://example.com мир https://example.com"), 0);
-        assert_eq!(score("привет https://example.net мир https://example.com"), 1);
+        assert_eq!(
+            score("привет https://example.com мир https://example.com"),
+            0
+        );
+        assert_eq!(
+            score("привет https://example.net мир https://example.com"),
+            1
+        );
     }
 }
