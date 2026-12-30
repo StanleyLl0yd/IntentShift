@@ -170,6 +170,7 @@ impl SessionController {
     }
 
     pub fn set_pause(&mut self, pause: AutoPause) {
+        self.clear_context();
         self.pause = pause;
     }
 
@@ -210,6 +211,14 @@ impl SessionController {
             now_ms,
             &self.pause,
         );
+        if self
+            .last_edit
+            .as_ref()
+            .is_some_and(|r| r.target != pre.target)
+            || !policy.allow_read
+        {
+            self.clear_context();
+        }
         if !policy.allows(intent) {
             return RunOutcome::Denied {
                 reason: policy
@@ -263,12 +272,12 @@ impl SessionController {
                 selection_utf16: state.snapshot.selection_utf16,
                 current_layout: state.layout,
             }),
-            Intent::AutomaticTrigger => smart::decide(&smart::SmartInput {
-                fragment: &state.snapshot.text,
-                active_range: target_range,
-                current_layout: state.layout,
-                mode: self.mode,
-            }),
+            Intent::AutomaticTrigger => {
+                let effective = self
+                    .profiles
+                    .effective_safety_settings(pre.exe_name.as_deref(), &settings);
+                automatic_decision(&state, target_range, effective.mode)
+            }
         };
 
         self.apply_decision(adapter, &state, &decision)
@@ -324,6 +333,7 @@ impl SessionController {
                 if let NextLayout::Switch(l) = decision.next_layout
                     && adapter.current_layout().ok() != Some(l)
                     && state.caps.can_switch_layout
+                    && matches!(adapter.inspect_before_read(), Ok(pre) if pre == state.pre)
                 {
                     next_applied = adapter.switch_layout(l).is_ok();
                 }
@@ -333,6 +343,19 @@ impl SessionController {
                 }
             }
             Action::Replace(rep) => {
+                if rep.range.slice(&state.snapshot.text) != Some(rep.expected_original.as_str()) {
+                    return RunOutcome::AbortedStale {
+                        error: PlatformError::StaleSnapshot,
+                    };
+                }
+                let retained = state.snapshot.text.len() - rep.range.len();
+                if retained > MAX_FRAGMENT_BYTES
+                    || rep.replacement.len() > MAX_FRAGMENT_BYTES - retained
+                {
+                    return RunOutcome::Failed {
+                        error: PlatformError::UnsupportedCapability("result too large"),
+                    };
+                }
                 let current_perm = match adapter.inspect_before_read() {
                     Ok(pre) if pre.target == state.pre.target => pre,
                     Ok(_) => {
@@ -359,6 +382,18 @@ impl SessionController {
                     Ok(r) => r,
                     Err(e) => return RunOutcome::Failed { error: e },
                 };
+                if !matches!(adapter.inspect_before_read(), Ok(pre) if pre == state.pre) {
+                    self.clear_context();
+                    return RunOutcome::Applied {
+                        receipt,
+                        reason: decision.reason,
+                        next_layout_applied: false,
+                        layout_switch_error: match decision.next_layout {
+                            NextLayout::Switch(_) => Some(PlatformError::StaleSnapshot),
+                            NextLayout::Keep => None,
+                        },
+                    };
+                }
                 let mut layout_switch_error = None;
                 if let NextLayout::Switch(l) = decision.next_layout
                     && adapter.current_layout().ok() != Some(l)
@@ -394,17 +429,62 @@ pub fn utf16_selection_to_range(snap: &TextSnapshot) -> Option<intentshift_core:
     intentshift_core::Range::from_utf16(&snap.text, u)
 }
 
+fn automatic_decision(
+    state: &VerifiedState,
+    target: Option<intentshift_core::Range>,
+    mode: Mode,
+) -> Decision {
+    let snap = &state.snapshot;
+    let keep = || Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    if snap.selection_utf16.is_some() {
+        return keep();
+    }
+    let Some(end) = intentshift_core::utf16_to_utf8_index(&snap.text, snap.cursor_utf16) else {
+        return keep();
+    };
+    let prefix = &snap.text[..end];
+    let word_end = prefix.trim_end().len();
+    let mut decision = smart::decide_online_prefix(prefix, state.layout, mode);
+    if let Action::Replace(rep) = &mut decision.action {
+        if rep.range.end != word_end {
+            return keep();
+        }
+        if let Some(r) = target
+            && (!r.is_valid_for(prefix) || rep.range.start < r.start || rep.range.end > r.end)
+        {
+            return keep();
+        }
+        let tail = &prefix[word_end..];
+        if !tail.is_empty() {
+            if target.is_some_and(|r| r.end < end) || tail != " " {
+                return keep();
+            }
+            rep.expected_original.push(' ');
+            rep.replacement.push(' ');
+            rep.range.end = end;
+        }
+    }
+    decision
+}
+
+fn force_scope(snap: &TextSnapshot) -> Option<intentshift_core::Range> {
+    if snap.selection_utf16.is_some() {
+        return utf16_selection_to_range(snap);
+    }
+    let cursor = intentshift_core::utf16_to_utf8_index(&snap.text, snap.cursor_utf16)?;
+    let prefix = snap.text[..cursor].trim_end();
+    let word = prefix.split_whitespace().next_back()?;
+    intentshift_core::Range::new(&snap.text, prefix.len() - word.len(), prefix.len())
+}
+
 fn force_decision(
     state: &VerifiedState,
     target_range: Option<intentshift_core::Range>,
 ) -> Decision {
     let text = &state.snapshot.text;
-    let range = target_range
-        .or_else(|| utf16_selection_to_range(&state.snapshot))
-        .unwrap_or(intentshift_core::Range {
-            start: 0,
-            end: text.len(),
-        });
+    let Some(range) = target_range.or_else(|| force_scope(&state.snapshot)) else {
+        return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+    };
     let Some(slice) = range.slice(text) else {
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
     };
