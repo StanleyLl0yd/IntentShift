@@ -4,8 +4,7 @@ use crate::morph;
 use crate::ngrams;
 use crate::protect::{self, ProtectedSpan};
 use crate::types::{
-    Decision, Language, LayoutId, Mode, NextLayout, Range, ReasonCode, Utf16Range,
-    utf16_to_utf8_index,
+    Decision, Language, LayoutId, Mode, NextLayout, Range, ReasonCode, utf16_to_utf8_index,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -81,10 +80,13 @@ pub fn decide(input: &SmartInput<'_>) -> Decision {
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
     }
     let (slice, base) = match input.active_range {
-        Some(r) if r.is_valid_for(input.fragment) && !r.is_empty() => {
-            (r.slice(input.fragment).unwrap_or(input.fragment), r.start)
+        Some(r) => {
+            let Some(slice) = r.slice(input.fragment) else {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            };
+            (slice, r.start)
         }
-        _ => (input.fragment, 0),
+        None => (input.fragment, 0),
     };
     if slice.is_empty() {
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
@@ -95,6 +97,7 @@ pub fn decide(input: &SmartInput<'_>) -> Decision {
         spans: &spans,
         mode: input.mode,
         manual: false,
+        online: false,
         tentative_last: false,
     };
     planner.run(slice)
@@ -119,6 +122,7 @@ pub fn decide_manual(input: &ManualInput<'_>) -> Decision {
         spans: &spans,
         mode: Mode::Automatic,
         manual: true,
+        online: false,
         tentative_last: false,
     };
     planner.run(slice)
@@ -136,6 +140,7 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
         spans: &spans,
         mode,
         manual: false,
+        online: true,
         tentative_last,
     };
     planner.run(prefix)
@@ -168,42 +173,21 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         (te > ts).then_some((ts, te))
     };
 
-    if let Some(r) = input.target_range
-        && r.is_valid_for(frag)
-        && !r.is_empty()
-        && let Some(trimmed) = trim(r.start, r.end)
-    {
-        return Some(trimmed);
+    if let Some(r) = input.target_range {
+        return trim(r.start, r.end);
     }
-    if let Some(sel) = input.selection_utf16
-        && sel.start < sel.end
-        && let Some(r) = Range::from_utf16(
-            frag,
-            Utf16Range {
-                start: sel.start,
-                end: sel.end,
-            },
-        )
-        && let Some(trimmed) = trim(r.start, r.end)
-    {
-        return Some(trimmed);
+    if let Some(sel) = input.selection_utf16 {
+        let r = Range::from_utf16(frag, sel)?;
+        return trim(r.start, r.end);
     }
-    if input.cursor_utf16 > 0
-        && let Some(cursor_byte) = utf16_to_utf8_index(frag, input.cursor_utf16)
-        && cursor_byte > 0
-    {
-        let prefix = &frag[..cursor_byte];
-        let boundary = prefix
-            .char_indices()
-            .filter(|(_, c)| matches!(c, '.' | '!' | '?' | '\n'))
-            .map(|(i, c)| i + c.len_utf8())
-            .next_back()
-            .unwrap_or(0);
-        if let Some(trimmed) = trim(boundary, cursor_byte) {
-            return Some(trimmed);
-        }
-    }
-    trim(0, frag.len())
+    let cursor = utf16_to_utf8_index(frag, input.cursor_utf16)?;
+    let boundary = frag[..cursor]
+        .char_indices()
+        .filter(|(_, c)| matches!(c, '.' | '!' | '?' | '\n'))
+        .map(|(i, c)| i + c.len_utf8())
+        .next_back()
+        .unwrap_or(0);
+    trim(boundary, cursor)
 }
 
 struct Planner<'a> {
@@ -211,6 +195,7 @@ struct Planner<'a> {
     spans: &'a [ProtectedSpan],
     mode: Mode,
     manual: bool,
+    online: bool,
     tentative_last: bool,
 }
 
@@ -261,6 +246,27 @@ impl<'a> Planner<'a> {
         }
 
         self.resolve_gates(slice, &tokens, &mut proposals, &protected_mask, &tech_mask);
+
+        if self.online {
+            let last = n - 1;
+            if tokens[last].end != slice.trim_end().len() {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            }
+            // Only a short word resolved by its immediate right neighbor may join the edit.
+            let mut first = last;
+            if last > 0
+                && let (Some(left), Some(right)) =
+                    (proposals[last - 1].convert, proposals[last].convert)
+                && left.dir == right.dir
+                && matches!(left.gate, Gate::ShortSupport)
+                && gap_single_space(slice, tokens[last - 1], tokens[last])
+            {
+                first -= 1;
+            }
+            for proposal in &mut proposals[..first] {
+                proposal.convert = None;
+            }
+        }
 
         if self.manual {
             return self.finish_manual(
