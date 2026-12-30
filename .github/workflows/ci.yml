@@ -54,6 +54,27 @@ jobs:
           cargo run --release --locked -p intentshift-bench -- --version
           cargo run --release --locked -p intentshift-bench -- --help
 
+      - name: Synthetic baseline
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          sha256sum dictionaries/*.txt
+          ./target/release/intentshift-bench --seed 42 --samples 4000 --json "$RUNNER_TEMP/report.json"
+          python3 - "$RUNNER_TEMP/report.json" <<'PY'
+          import json, os, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              report = json.load(file)
+          if report["metadata"]["git_sha"] != os.environ["GITHUB_SHA"]:
+              sys.exit("Wrong checkout")
+          for mode in report["interfaces"]:
+              for key in ("fix_overall", "keep_overall"):
+                  print(mode["interface"], key, json.dumps(mode[key]))
+              if mode["fix_overall"]["total"] + mode["keep_overall"]["total"] != 4000:
+                  sys.exit("Incomplete synthetic sample")
+          if report["curated"]["failed"] or report["session_controller"]["failed"]:
+              sys.exit("Curated or session regression")
+          PY
+
   windows-native:
     name: Windows native adapter fixture
     runs-on: windows-2022
