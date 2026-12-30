@@ -867,6 +867,32 @@ fn is_mapped_letter_punct(c: char) -> bool {
     c == '.'
 }
 
+fn mapped_word(word: &str) -> bool {
+    if word.len() < 4 || !word.is_ascii() {
+        return false;
+    }
+    let mut punctuation = false;
+    for c in word.chars() {
+        if c.is_ascii_alphabetic() || c == '.' {
+            continue;
+        }
+        if !"[]{};:,<>`~'\"".contains(c) {
+            return false;
+        }
+        punctuation = true;
+    }
+    if !punctuation {
+        return false;
+    }
+    let stem = word
+        .trim_matches(|c: char| !c.is_ascii_alphabetic())
+        .to_ascii_lowercase();
+    if dict::is_en(&stem) || dict::is_tech(&stem) {
+        return false;
+    }
+    dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
+}
+
 fn tokenize(s: &str) -> Vec<Token> {
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = Vec::new();
@@ -874,6 +900,19 @@ fn tokenize(s: &str) -> Vec<Token> {
     let n = chars.len();
     while i < n {
         let (start, c) = chars[i];
+        // Only join punctuation for a complete dictionary match at a word boundary.
+        if !c.is_whitespace() && (i == 0 || chars[i - 1].1.is_whitespace()) {
+            let word = s[start..].split_whitespace().next().unwrap_or_default();
+            if mapped_word(word) {
+                out.push(Token {
+                    start,
+                    end: start + word.len(),
+                    script: Script::Latin,
+                });
+                i += word.len();
+                continue;
+            }
+        }
         let leading_symbol = is_mapped_letter_punct(c) && {
             let mut k = i;
             while k < n && is_mapped_letter_punct(chars[k].1) {
@@ -970,6 +1009,26 @@ mod tests {
             selection_utf16: None,
             current_layout: LayoutId::UsQwerty,
         })
+    }
+
+    #[test]
+    fn mapped_punctuation_requires_an_exact_word() {
+        for (input, expected) in [
+            ("hf,jnftn", "работает"),
+            ("ye;yj", "нужно"),
+            ("[jhjij", "хорошо"),
+            (";bpym", "жизнь"),
+            ("nt,z", "тебя"),
+            ("ctnrf[", "сетках"),
+            ("j,]trnt", "объекте"),
+        ] {
+            let d = decide_online_prefix(input, LayoutId::UsQwerty, Mode::Automatic);
+            assert_eq!(apply(input, &d), expected);
+            assert_eq!(apply(input, &manual_all(input)), expected);
+        }
+        for word in ["hello,", "user:admin", "foo[bar]", "a,b", "ghbdtn:"] {
+            assert!(!mapped_word(word));
+        }
     }
 
     #[test]
