@@ -21,7 +21,6 @@
 | `serde_json` | `1.0.157` | JSON-отчёт бенчмарка и сериализация тестовых структур | MIT OR Apache-2.0 | Используется в инструментарии/бенчмарке |
 | `proptest` | `1.12.0` (dev-dependency в `crates/core`) | Property-based тесты обратимости карты раскладки, инвариантов диапазонов и защиты фрагментов | MIT OR Apache-2.0 | Только dev-dependency: не входит в релизный бинарник |
 | `windows-sys` | `=0.101.0` (в `platforms/windows`, target `cfg(windows)`) | FFI-объявления Win32 API для нативного Windows-адаптера | MIT OR Apache-2.0 | Официальные FFI-определения Microsoft |
-| `windows` | `=0.101.0` (ограниченный набор features: `Win32_Foundation`, `System_Com`, `System_Ole`, `System_Variant`, `UI_Accessibility`, `UI_TextServices`, `UI_Input_KeyboardAndMouse`, `UI_WindowsAndMessaging`) | Официальные COM/UIA/TSF проекции Microsoft для будущего UIA/TSF пути | MIT OR Apache-2.0 | Microsoft Windows API bindings; линкер удаляет неиспользуемые модули |
 
 Перед публикацией бинарного артефакта (M7–M9) при необходимости поле лицензии `Cargo.toml` и текст этого раздела сверяются с фактическими лицензиями всех пакетов в `Cargo.lock` (включая транзитивные `serde_derive`, `syn`, `quote`, `proc-macro2`, `unicode-ident` и др.) через локальный инвентарь файлов `LICENSE*` в кэше cargo.
 

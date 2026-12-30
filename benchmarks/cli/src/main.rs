@@ -391,7 +391,6 @@ struct Metadata {
     data_version: String,
     samples: usize,
     seed: u64,
-    tuning_seed: u64,
 }
 
 #[derive(Serialize, Clone)]
@@ -1509,12 +1508,11 @@ fn print_report(report: &Report) {
         report.metadata.version, report.metadata.data_version, report.metadata.git_sha
     );
     println!(
-        "platform: {}/{}  samples: {}  seed: {}  tuning seed: {}",
+        "platform: {}/{}  samples: {}  seed: {}",
         report.metadata.os,
         report.metadata.arch,
         report.metadata.samples,
-        report.metadata.seed,
-        report.metadata.tuning_seed
+        report.metadata.seed
     );
     println!(
         "\nCurated: {}/{} passed, keep false positives: {}, protected violations: {}",
@@ -1699,6 +1697,44 @@ fn parse_args(raw: &[String]) -> Result<CliAction, String> {
     }))
 }
 
+fn replay_words(
+    input: &str,
+    mut layout: LayoutId,
+    latencies: &mut Vec<u64>,
+) -> Result<Decision, String> {
+    let mut prefix = String::new();
+    let mut last_edit = None;
+    for chunk in input.split_inclusive(char::is_whitespace) {
+        prefix.push_str(chunk);
+        let start = Instant::now();
+        let decision = smart::decide_online_prefix(&prefix, layout, Mode::Automatic);
+        latencies.push(start.elapsed().as_nanos() as u64);
+        if let intentshift_core::NextLayout::Switch(next) = decision.next_layout {
+            layout = next;
+        }
+        if matches!(decision.action, Action::Replace(_)) {
+            prefix = apply_decision(&prefix, &decision)?;
+            last_edit = Some(decision);
+        }
+    }
+    // Score the final text against the original sample, never feed it back into the engine.
+    let Some(mut summary) = last_edit else {
+        return Ok(Decision::keep(
+            intentshift_core::ReasonCode::NoEvidenceAbstain,
+            0.0,
+        ));
+    };
+    summary.action = Action::Replace(Replacement {
+        range: Range {
+            start: 0,
+            end: input.len(),
+        },
+        expected_original: input.to_owned(),
+        replacement: prefix,
+    });
+    Ok(summary)
+}
+
 fn run(args: Args) -> Result<(), String> {
     warmup();
     let pools = build_pools();
@@ -1745,9 +1781,7 @@ fn run(args: Args) -> Result<(), String> {
         latencies.push(t1.elapsed().as_nanos() as u64);
         evaluate_case("manual", case, &d_manual, &mut acc_manual, &mut failures);
 
-        let t2 = Instant::now();
-        let d_online = smart::decide_online_prefix(&case.input, case.layout, Mode::Automatic);
-        latencies.push(t2.elapsed().as_nanos() as u64);
+        let d_online = replay_words(&case.input, case.layout, &mut latencies)?;
         evaluate_case(
             "online_prefix",
             case,
@@ -1790,7 +1824,6 @@ fn run(args: Args) -> Result<(), String> {
         data_version: DATA_VERSION.to_owned(),
         samples: args.samples,
         seed: args.seed,
-        tuning_seed: 7,
     };
 
     let failure_examples: Vec<FailureExample> = failures.into_iter().take(30).collect();
@@ -1848,6 +1881,16 @@ fn main() {
 mod tests {
     use super::*;
     use intentshift_core::{NextLayout, ReasonCode};
+
+    #[test]
+    fn replay_applies_each_prefix_before_the_next_word() -> Result<(), String> {
+        let input = "ghbdtn ghbdtn";
+        let mut times = Vec::new();
+        let decision = replay_words(input, LayoutId::UsQwerty, &mut times)?;
+        assert_eq!(times.len(), 2);
+        assert_eq!(apply_decision(input, &decision)?, "привет привет");
+        Ok(())
+    }
 
     #[test]
     fn session_regressions() {

@@ -8,9 +8,9 @@ publish.workspace = true
 
 [dependencies]
 intentshift-core = { path = "../../crates/core" }
-intentshift-platform = { path = "../../crates/platform" }
 
 [target.'cfg(windows)'.dependencies]
+intentshift-platform = { path = "../../crates/platform" }
 windows-sys = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -21,16 +21,6 @@ windows-sys = { version = "=0.101.0", features = [
     "Win32_System_WindowsProgramming",
     "Win32_UI_Controls",
     "Win32_UI_Input_Ime",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_WindowsAndMessaging",
-] }
-windows = { version = "=0.101.0", features = [
-    "Win32_Foundation",
-    "Win32_System_Com",
-    "Win32_System_Ole",
-    "Win32_System_Variant",
-    "Win32_UI_Accessibility",
-    "Win32_UI_TextServices",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
