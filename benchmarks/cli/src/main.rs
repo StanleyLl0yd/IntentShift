@@ -873,43 +873,26 @@ fn apply_decision(input: &str, decision: &Decision) -> Result<String, String> {
 }
 
 fn protected_changes(input: &str, decision: &Decision) -> usize {
-    let Action::Replace(rep) = &decision.action else {
+    let Action::Replace(_) = &decision.action else {
         return 0;
     };
     let spans = protect::detect_protected(input);
     let Ok(result) = apply_decision(input, decision) else {
         return spans.len();
     };
-    let mut changed = 0usize;
-    for span in &spans {
-        let Some(span_text) = span.range.slice(input) else {
+    // Layout conversion maps one Unicode scalar to one scalar, not one byte.
+    let mut output = result.chars();
+    let mut cursor = 0;
+    let mut changed = 0;
+    for span in spans {
+        let gap = input[cursor..span.range.start].chars().count();
+        let original = &input[span.range.start..span.range.end];
+        let count = original.chars().count();
+        let actual: String = output.by_ref().skip(gap).take(count).collect();
+        if actual != original {
             changed += 1;
-            continue;
-        };
-        if rep.range.start < span.range.end && span.range.start < rep.range.end {
-            let preserved = if rep.range.start <= span.range.start {
-                let rel_s = span.range.start - rep.range.start;
-                let rel_e = span.range.end - rep.range.start;
-                rep.replacement.get(rel_s..rel_e) == Some(span_text)
-            } else {
-                false
-            };
-            if !preserved {
-                changed += 1;
-            }
-        } else {
-            let delta = rep.replacement.len() as isize - rep.range.len() as isize;
-            let new_start = if rep.range.end <= span.range.start {
-                span.range.start as isize + delta
-            } else {
-                span.range.start as isize
-            };
-            let new_start_usize = usize::try_from(new_start).unwrap_or(usize::MAX);
-            let new_end = new_start_usize.saturating_add(span_text.len());
-            if result.get(new_start_usize..new_end) != Some(span_text) {
-                changed += 1;
-            }
         }
+        cursor = span.range.end;
     }
     changed
 }
@@ -1858,5 +1841,38 @@ fn main() {
             print_help();
             std::process::exit(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use intentshift_core::{NextLayout, ReasonCode};
+
+    #[test]
+    fn session_regressions() {
+        let report = run_session_smoke();
+        assert_eq!(report.failed, 0, "{:?}", report.details);
+    }
+
+    #[test]
+    fn protected_spans_follow_scalar_offsets_and_detect_partial_damage() {
+        let input = "ghbdtn https://example.com vbh https://example.com";
+        let score = |replacement: &str| {
+            let decision = Decision::replace(
+                Range {
+                    start: 0,
+                    end: input.len(),
+                },
+                input.to_owned(),
+                replacement.to_owned(),
+                NextLayout::Keep,
+                1.0,
+                ReasonCode::ManualSmartSelection,
+            );
+            protected_changes(input, &decision)
+        };
+        assert_eq!(score("привет https://example.com мир https://example.com"), 0);
+        assert_eq!(score("привет https://example.net мир https://example.com"), 1);
     }
 }

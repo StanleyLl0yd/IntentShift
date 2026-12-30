@@ -27,8 +27,8 @@ use windows_sys::Win32::UI::Input::Ime::{
     GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, GetKeyboardLayout, HKL, IsWindowEnabled, KLF_ACTIVATE, KLF_SUBSTITUTE_OK,
-    LoadKeyboardLayoutW,
+    GetActiveWindow, GetFocus, GetKeyboardLayout, HKL, IsWindowEnabled, KLF_ACTIVATE,
+    KLF_SUBSTITUTE_OK, LoadKeyboardLayoutW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_MULTILINE, ES_PASSWORD, GA_ROOT, GUITHREADINFO, GWL_STYLE, GetAncestor, GetClassNameW,
@@ -151,6 +151,11 @@ impl Win32Adapter {
             std::ptr::null_mut()
         };
 
+        // A non-interactive runner can activate its own fixture without a desktop foreground.
+        let local_fixture = self.trust_own_exe_as_text_editor
+            && root_pid == unsafe { GetCurrentProcessId() }
+            && root_thread == unsafe { GetCurrentThreadId() }
+            && unsafe { GetActiveWindow() } == root;
         let foreground_ok = !foreground.is_null()
             && (foreground == root
                 || foreground == target
@@ -171,7 +176,7 @@ impl Win32Adapter {
         let control_enabled = unsafe { IsWindowEnabled(control) } != 0;
         let has_focus = target_visible
             && target_enabled
-            && foreground_ok
+            && (foreground_ok || local_fixture)
             && focus_matches
             && control_visible
             && control_enabled;

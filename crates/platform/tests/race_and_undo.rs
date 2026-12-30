@@ -1438,7 +1438,10 @@ fn growth_limit_is_checked_before_writing() {
         let outcome = controller.execute(&mut adapter, &settings, Intent::ForceConvert, None, 0);
         if extra == 0 {
             assert!(matches!(outcome, RunOutcome::Applied { .. }));
-            assert_eq!(adapter.active_text().map(str::len), Some(MAX_FRAGMENT_BYTES));
+            assert_eq!(
+                adapter.active_text().map(str::len),
+                Some(MAX_FRAGMENT_BYTES)
+            );
         } else {
             assert!(matches!(outcome, RunOutcome::Failed { .. }));
             assert_eq!(adapter.replace_calls, 0);

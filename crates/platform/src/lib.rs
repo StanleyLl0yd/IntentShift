@@ -211,7 +211,12 @@ impl SessionController {
             now_ms,
             &self.pause,
         );
-        if self.last_edit.as_ref().is_some_and(|r| r.target != pre.target) || !policy.allow_read {
+        if self
+            .last_edit
+            .as_ref()
+            .is_some_and(|r| r.target != pre.target)
+            || !policy.allow_read
+        {
             self.clear_context();
         }
         if !policy.allows(intent) {
