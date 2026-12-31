@@ -295,6 +295,19 @@ impl<'a> Planner<'a> {
         }
 
         if self.manual {
+            if !has_protected_or_tech && let Some(english) = english_phrase(slice) {
+                return Decision::replace(
+                    Range {
+                        start: self.base,
+                        end: self.base + slice.len(),
+                    },
+                    slice.to_owned(),
+                    english,
+                    NextLayout::Switch(LayoutId::UsQwerty),
+                    0.8,
+                    ReasonCode::ManualSmartSelection,
+                );
+            }
             return self.finish_manual(
                 slice,
                 &tokens,
@@ -838,6 +851,72 @@ impl<'a> Planner<'a> {
             Proposal::keep(ReasonCode::LowMarginAbstain)
         }
     }
+}
+
+// Require a coherent English reading of the whole unprotected phrase.
+fn english_phrase(slice: &str) -> Option<String> {
+    let mut result = String::new();
+    let mut words = 0;
+    let mut unfamiliar = 0;
+    let mut anchor = false;
+    let mut contextual = false;
+    for piece in slice.split_inclusive(|c: char| !c.is_alphabetic() && !matches!(c, '\'' | '’')) {
+        let word = piece.trim_end_matches(|c: char| !c.is_alphabetic());
+        let gap = &piece[word.len()..];
+        if !gap
+            .chars()
+            .all(|c| c.is_whitespace() || ",.?!:;-".contains(c))
+        {
+            return None;
+        }
+        if !word.is_empty() {
+            if script_of(word) != Script::Cyrillic {
+                return None;
+            }
+            let mut mapped = String::new();
+            for c in word.chars() {
+                if matches!(c, '\'' | '’') {
+                    mapped.push(c);
+                } else {
+                    mapped.push(layout::map_char(c, Direction::RuToEn)?);
+                }
+            }
+            let mut parts = mapped.split(['\'', '’']);
+            let stem = parts.next()?;
+            if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return None;
+            }
+            let contraction = parts.clone().next().is_some();
+            if !parts.all(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "s" | "t" | "d" | "m" | "ll" | "re" | "ve"
+                )
+            }) {
+                return None;
+            }
+            let lower = stem.to_ascii_lowercase();
+            let known = stem.len() >= 2 && dict::is_en(&lower);
+            let short = matches!(lower.as_str(), "a" | "i");
+            let name = stem.starts_with(|c: char| c.is_ascii_uppercase())
+                && stem.len() > 1
+                && stem[1..].bytes().all(|b| b.is_ascii_lowercase())
+                && lower.contains(['a', 'e', 'i', 'o', 'u', 'y']);
+            let russian = dict::is_ru(&word.to_lowercase());
+            if !(known || short || name || contraction) {
+                if russian || !lower.contains(['a', 'e', 'i', 'o', 'u', 'y']) {
+                    return None;
+                }
+                unfamiliar += 1;
+            }
+            anchor |= known;
+            contextual |= (short || name || contraction) && !russian;
+            words += 1;
+            result.push_str(&mapped);
+        }
+        result.push_str(gap);
+    }
+    (words > 1 && anchor && contextual && unfamiliar * 2 <= words).then_some(result)
 }
 
 fn layout_for(dir: Direction) -> LayoutId {

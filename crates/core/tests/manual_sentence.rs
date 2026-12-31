@@ -75,3 +75,38 @@ fn every_russian_dictionary_word_is_atomic_at_the_caret() {
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+#[test]
+fn manual_english_phrases_are_complete() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let mut failures = Vec::new();
+    for phrase in [
+        "I don't know",
+        "I have a book",
+        "Tom is here",
+        "I have a telescope",
+        "Tom and I saw a hummingbird",
+        "I can’t see a thing",
+        "I’m here",
+        "Tom's here",
+        "Alice is a friend",
+    ] {
+        let typed = convert(phrase, Direction::UsToRu);
+        for input in [typed.clone(), typed.replace('э', "'")] {
+            let actual = correct(&input, &input);
+            if actual != phrase {
+                failures.push((input, actual));
+            }
+        }
+        assert_eq!(correct(phrase, phrase), phrase);
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn manual_short_letters_do_not_supply_their_own_context() {
+    for input in ["Ш", "ф", "Ш ф", "Я здесь", "x = b + c", "I am Tom"] {
+        assert_eq!(correct(input, input), input);
+    }
+}
