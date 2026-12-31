@@ -181,18 +181,33 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         return trim(r.start, r.end);
     }
     let cursor = utf16_to_utf8_index(frag, input.cursor_utf16)?;
-    let boundary = frag[..cursor]
+    let prefix = frag[..cursor].trim_end();
+    let body = prefix.trim_end_matches(['.', '!', '?']);
+    let mut end = body.len();
+    // A final US period can also be the last letter of a Russian word.
+    if prefix[end..].starts_with('.')
+        && let Some(word) = body.split_whitespace().next_back()
+        && word.is_ascii()
+        && !dict::is_en(&word.to_ascii_lowercase())
+    {
+        let candidate = &prefix[end - word.len()..=end];
+        let mapped = layout::convert(candidate, Direction::UsToRu);
+        if dict::is_ru(&mapped.to_lowercase()) {
+            end += 1;
+        }
+    }
+    let boundary = body
         .char_indices()
         .filter(|(_, c)| matches!(c, '.' | '!' | '?' | '\n'))
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
     if frag[..boundary].ends_with('.')
-        && frag[boundary..cursor].starts_with(|c: char| !c.is_whitespace())
+        && body[boundary..].starts_with(|c: char| !c.is_whitespace())
     {
         return None;
     }
-    trim(boundary, cursor)
+    trim(boundary, end)
 }
 
 struct Planner<'a> {
