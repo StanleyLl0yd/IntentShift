@@ -66,6 +66,60 @@ struct CuratedCase {
 
 const CURATED: &[CuratedCase] = &[
     CuratedCase {
+        name: "manual-bang",
+        interface: "caret",
+        input: "ghbdtn!",
+        expected: "привет!",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-period",
+        interface: "caret",
+        input: "ghbdtn.",
+        expected: "привет.",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-question",
+        interface: "caret",
+        input: "rfr ltkf?",
+        expected: "как дела?",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-english",
+        interface: "caret",
+        input: "руддщ!",
+        expected: "hello!",
+        keep: false,
+        kind: "prose",
+        direction: "ru_to_en",
+    },
+    CuratedCase {
+        name: "manual-newline",
+        interface: "caret",
+        input: "ghbdtn\n",
+        expected: "привет\n",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "manual-letter-dot",
+        interface: "caret",
+        input: "pyf.",
+        expected: "знаю",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
         name: "ghbdtn",
         interface: "auto",
         input: "ghbdtn",
@@ -1097,10 +1151,10 @@ fn run_curated(failures: &mut Vec<FailureExample>) -> CuratedReport {
                 let r = apply_decision(case.input, &d);
                 (r, Some(d))
             }
-            "manual" => {
+            "manual" | "caret" => {
                 let d = smart::decide_manual(&ManualInput {
                     fragment: case.input,
-                    target_range: Some(Range {
+                    target_range: (case.interface == "manual").then_some(Range {
                         start: 0,
                         end: case.input.len(),
                     }),
