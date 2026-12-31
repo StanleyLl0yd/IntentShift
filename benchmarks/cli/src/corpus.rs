@@ -1,0 +1,228 @@
+use super::{apply_decision, replay_words, wilson};
+use intentshift_core::layout::{self, Direction};
+use intentshift_core::smart::{self, ManualInput, SmartInput};
+use intentshift_core::types::{LayoutId, Mode};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
+
+#[derive(Default)]
+struct Counts {
+    total: usize,
+    fixed: usize,
+    partial: usize,
+    missed: usize,
+    false_positives: usize,
+    punctuation_changes: usize,
+    misses: BTreeMap<String, usize>,
+}
+
+fn rate(count: usize, total: usize) -> Value {
+    let (fraction, low, high) = wilson(count, total);
+    json!({"count": count, "total": total, "fraction": fraction, "wilson95": [low, high]})
+}
+
+impl Counts {
+    fn report(self, vocabulary: &HashSet<&str>) -> Value {
+        let n = self.total;
+        let mut misses: Vec<_> = self.misses.into_iter().collect();
+        misses.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let absent: Vec<_> = misses
+            .iter()
+            .filter(|(word, _)| !vocabulary.contains(word.as_str()))
+            .take(30)
+            .cloned()
+            .collect();
+        misses.truncate(30);
+        json!({
+            "corrected": rate(self.fixed, n),
+            "partial": rate(self.partial, n),
+            "unchanged": rate(self.missed, n),
+            "other": rate(n - self.fixed - self.partial - self.missed, n),
+            "precision_on_changed": rate(self.fixed, n - self.missed),
+            "false_positives": rate(self.false_positives, n),
+            "clean_nonletter_edits": self.punctuation_changes,
+            "top_unchanged": misses,
+            "top_absent": absent,
+        })
+    }
+
+    fn score(&mut self, text: &str, wrong: &str, result: &str, clean: &str) -> Result<(), String> {
+        let source: Vec<_> = text.chars().collect();
+        let input: Vec<_> = wrong.chars().collect();
+        let output: Vec<_> = result.chars().collect();
+        let control: Vec<_> = clean.chars().collect();
+        let n = source.len();
+        if input.len() != n || output.len() != n || control.len() != n {
+            return Err("layout conversion changed character count".into());
+        }
+        let mut i = 0;
+        while i < n {
+            if !source[i].is_alphabetic() {
+                self.punctuation_changes += usize::from(source[i] != control[i]);
+                i += 1;
+                continue;
+            }
+            let start = i;
+            let mut letters = 0;
+            let mut restored = 0;
+            while i < n {
+                if source[i].is_alphabetic() {
+                    letters += 1;
+                    restored += usize::from(source[i] == output[i]);
+                } else if !matches!(source[i], '\'' | '’' | '-')
+                    || i + 1 == n
+                    || !source[i + 1].is_alphabetic()
+                {
+                    break;
+                }
+                i += 1;
+            }
+            self.total += 1;
+            self.false_positives += usize::from(source[start..i] != control[start..i]);
+            if source[start..i] == output[start..i] {
+                self.fixed += 1;
+            } else if input[start..i] == output[start..i] {
+                self.missed += 1;
+                let key = source[start..i].iter().collect::<String>().to_lowercase();
+                *self.misses.entry(key).or_default() += 1;
+            } else if restored > 0 && restored < letters {
+                self.partial += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn evaluate(text: &str, layout: LayoutId) -> Result<[String; 3], String> {
+    let phrase = smart::decide(&SmartInput {
+        fragment: text,
+        active_range: None,
+        current_layout: layout,
+        mode: Mode::Automatic,
+    });
+    let manual = smart::decide_manual(&ManualInput {
+        fragment: text,
+        target_range: None,
+        cursor_utf16: text.encode_utf16().count(),
+        selection_utf16: None,
+        current_layout: layout,
+    });
+    let online = replay_words(text, layout, &mut Vec::new())?;
+    Ok([
+        apply_decision(text, &phrase)?,
+        apply_decision(text, &manual)?,
+        apply_decision(text, &online)?,
+    ])
+}
+
+fn distort(text: &str, direction: Direction) -> String {
+    let mut wrong = String::new();
+    for ch in text.chars() {
+        if ch.is_alphabetic() {
+            wrong.push_str(&layout::convert(&ch.to_string(), direction));
+        } else {
+            wrong.push(ch);
+        }
+    }
+    wrong
+}
+
+fn measure(
+    data: &str,
+    target: LayoutId,
+    typed: LayoutId,
+    direction: Direction,
+) -> Result<Value, String> {
+    let mut counts: [Counts; 3] = Default::default();
+    let mut ids = HashSet::new();
+    let mut sentences = HashSet::new();
+    for row in data.lines() {
+        let (id, text) = row.split_once('\t').ok_or("missing sentence ID")?;
+        if !ids.insert(id) || !sentences.insert(text.to_lowercase()) {
+            return Err("duplicate corpus row".into());
+        }
+        let wrong = distort(text, direction);
+        let results = evaluate(&wrong, typed)?;
+        let clean = evaluate(text, target)?;
+        for (i, counter) in counts.iter_mut().enumerate() {
+            counter.score(text, &wrong, &results[i], &clean[i])?;
+        }
+    }
+    if ids.len() != 1000 {
+        return Err("incomplete corpus".into());
+    }
+    let dictionary = if target == LayoutId::RuJcuken {
+        super::RU_SRC
+    } else {
+        super::EN_SRC
+    };
+    let vocabulary = dictionary.lines().collect();
+    let [phrase, manual, online] = counts;
+    Ok(json!({
+        "sentences": ids.len(),
+        "phrase": phrase.report(&vocabulary),
+        "manual": manual.report(&vocabulary),
+        "online": online.report(&vocabulary),
+    }))
+}
+
+pub(super) fn run() -> Result<(), String> {
+    let ru = LayoutId::RuJcuken;
+    let en = LayoutId::UsQwerty;
+    let russian = measure(
+        include_str!("../../corpus/rus.tsv"),
+        ru,
+        en,
+        Direction::RuToEn,
+    )?;
+    let english = measure(
+        include_str!("../../corpus/eng.tsv"),
+        en,
+        ru,
+        Direction::UsToRu,
+    )?;
+    let mut probes = Vec::new();
+    for word in ["хочу", "хотим", "буферы"] {
+        let input = distort(word, Direction::RuToEn);
+        let [phrase, manual, online] = evaluate(&input, en)?;
+        probes.push(json!({
+            "word": word, "input": input, "phrase": phrase, "manual": manual, "online": online,
+        }));
+    }
+    let report = json!({
+        "git_sha": super::git_sha(),
+        "data": super::DATA_VERSION,
+        "corpus": "tatoeba-cc0-v1",
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "ru": russian,
+        "en": english,
+        "probes_excluded": probes,
+    });
+    println!("{report}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn score_original_word_boundaries_and_partial_edits() -> Result<(), String> {
+        let mut c = Counts::default();
+        c.score(
+            "Я хочу хлеб!",
+            "Z [jxe [kt,!",
+            "Я хочу [ле,!",
+            "Я хочу хлеб!",
+        )?;
+        assert_eq!((c.total, c.fixed, c.partial, c.missed), (3, 2, 1, 0));
+        c.score("I'm here.", "Ш'ь руку.", "Ш'ь here.", "I'm руку.")?;
+        assert_eq!(
+            (c.total, c.fixed, c.missed, c.false_positives),
+            (5, 3, 1, 1)
+        );
+        assert!(c.score("a", "ф", "", "a").is_err());
+        Ok(())
+    }
+}

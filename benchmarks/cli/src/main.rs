@@ -1,3 +1,5 @@
+mod corpus;
+
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -1759,6 +1761,7 @@ struct Args {
 }
 
 enum CliAction {
+    Corpus,
     Run(Args),
     Version,
     Help,
@@ -1774,6 +1777,7 @@ fn parse_args(raw: &[String]) -> Result<CliAction, String> {
         match arg.as_str() {
             "--version" | "-V" => return Ok(CliAction::Version),
             "--help" | "-h" => return Ok(CliAction::Help),
+            "--corpus" if raw.len() == 1 => return Ok(CliAction::Corpus),
             "--json" => {
                 let Some(path) = raw.get(i + 1) else {
                     return Err("--json requires a path".to_owned());
@@ -1967,7 +1971,7 @@ fn run(args: Args) -> Result<(), String> {
 
 fn print_help() {
     println!(
-        "intentshift-bench {}\nOffline synthetic layout-conversion benchmark and CLI harness.\n\nUsage: intentshift-bench [OPTIONS]\n\nOptions:\n  --version          Print version\n  --help             Print this help\n  --samples <N>      Total synthetic cases (default 4000)\n  --seed <u64>       PRNG seed (default 42)\n  --json <path>      Also write the full JSON report to <path>\n\nWith no options, runs the benchmark and prints a human-readable report.\n",
+        "intentshift-bench {}\nOffline synthetic layout-conversion benchmark and CLI harness.\n\nUsage: intentshift-bench [OPTIONS]\n\nOptions:\n  --corpus           Print independent word report as JSON (standalone)\n  --version          Print version\n  --help             Print this help\n  --samples <N>      Total synthetic cases (default 4000)\n  --seed <u64>       PRNG seed (default 42)\n  --json <path>      Also write the full JSON report to <path>\n\nWith no options, runs the benchmark and prints a human-readable report.\n",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -1975,6 +1979,12 @@ fn print_help() {
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&raw) {
+        Ok(CliAction::Corpus) => {
+            if let Err(err) = corpus::run() {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        }
         Ok(CliAction::Version) => {
             println!("intentshift-bench {}", env!("CARGO_PKG_VERSION"));
         }
