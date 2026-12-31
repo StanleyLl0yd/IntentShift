@@ -196,9 +196,13 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
             1
         };
         let mut mapped = layout::convert(word, Direction::UsToRu).to_lowercase();
+        let bare = dict::is_ru(&mapped);
         for count in 1..=dots {
             mapped.push('ю');
             if dict::is_ru(&mapped) {
+                if bare && dots == 1 && body.contains(char::is_whitespace) {
+                    return None;
+                }
                 end = body.len() + count;
             }
         }
@@ -222,6 +226,15 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
+    if body[..boundary].ends_with('.') {
+        let before = body[..boundary - 1].split_whitespace().next_back()?;
+        if before.is_ascii()
+            && !dict::is_en(&before.to_ascii_lowercase())
+            && !dict::is_ru(&layout::convert(before, Direction::UsToRu).to_lowercase())
+        {
+            return None;
+        }
+    }
     trim(boundary, end)
 }
 
@@ -263,7 +276,10 @@ impl<'a> Planner<'a> {
             }
         }
 
-        if self.manual && slice.is_ascii() && slice.split_whitespace().nth(1).is_some() {
+        if self.manual
+            && (slice.is_ascii() || script_of(slice) == Script::Latin)
+            && slice.split_whitespace().nth(1).is_some()
+        {
             let range = Range {
                 start: self.base,
                 end: self.base + slice.len(),
@@ -1031,6 +1047,9 @@ fn russian_phrase(slice: &str) -> Option<String> {
     let mut words = 0;
     let mut evidence = 0;
     let mut strong = false;
+    if slice.matches('"').count() >= 2 || slice.matches('\'').count() >= 2 {
+        return None;
+    }
     let body = slice.strip_suffix('/').unwrap_or(slice);
     for piece in body.split_inclusive(char::is_whitespace) {
         let word = piece.trim_end();
@@ -1046,7 +1065,18 @@ fn russian_phrase(slice: &str) -> Option<String> {
         {
             return None;
         }
-        let mapped = layout::convert(word, Direction::UsToRu);
+        let mut mapped = layout::convert(word, Direction::UsToRu);
+        if word.ends_with([',', ':'])
+            && !dict::is_ru(&mapped.to_lowercase())
+            && !slice.ends_with('/')
+        {
+            let mark = word.chars().next_back()?;
+            mapped.pop();
+            if !dict::is_ru(&mapped.to_lowercase()) {
+                return None;
+            }
+            mapped.push(mark);
+        }
         let key = mapped.to_lowercase();
         let exact = dict::is_ru(&key);
         let stem = lower.trim_matches(|c: char| !c.is_ascii_alphabetic());
