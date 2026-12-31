@@ -146,3 +146,26 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn yo_key_with_an_english_stem() {
+    for (input, expected) in [
+        ("to`", "ещё"),
+        ("To`", "Ещё"),
+        ("TO~", "ЕЩЁ"),
+        ("to` hfp", "ещё раз"),
+        ("to` hfp.", "ещё раз."),
+    ] {
+        assert_eq!(correct(input, input), expected);
+    }
+    for text in [
+        "to",
+        "go to`",
+        "to` the store",
+        "go to `code`",
+        "use `to` here",
+        "go to`code` now",
+    ] {
+        assert_eq!(correct(text, text), text);
+    }
+}
