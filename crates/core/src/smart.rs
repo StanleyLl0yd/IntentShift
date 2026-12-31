@@ -308,6 +308,14 @@ impl<'a> Planner<'a> {
                     ReasonCode::ManualSmartSelection,
                 );
             }
+            // A partial fallback would mix scripts in a single wrong-layout sentence.
+            if tokens.len() > 1
+                && tokens.iter().all(|t| t.script == Script::Cyrillic)
+                && proposals.iter().any(|p| p.convert.is_none())
+                && proposals.iter().any(|p| p.convert.is_some())
+            {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            }
             return self.finish_manual(
                 slice,
                 &tokens,
@@ -858,8 +866,13 @@ fn english_phrase(slice: &str) -> Option<String> {
     let mut result = String::new();
     let mut words = 0;
     let mut unfamiliar = 0;
-    let mut anchor = false;
+    let mut anchors = 0;
     let mut contextual = false;
+    let mut pronoun = false;
+    let mut proper = false;
+    let mut native = false;
+    let period = slice.ends_with('ю');
+    let slice = slice.strip_suffix('ю').unwrap_or(slice);
     for piece in slice.split_inclusive(|c: char| !c.is_alphabetic() && !matches!(c, '\'' | '’')) {
         let word = piece.trim_end_matches(|c: char| !c.is_alphabetic());
         let gap = &piece[word.len()..];
@@ -909,14 +922,22 @@ fn english_phrase(slice: &str) -> Option<String> {
                 }
                 unfamiliar += 1;
             }
-            anchor |= known;
+            native |= russian;
+            pronoun |= stem == "I";
+            proper |= name;
+            anchors += usize::from(known);
             contextual |= (short || name || contraction) && !russian;
             words += 1;
             result.push_str(&mapped);
         }
         result.push_str(gap);
     }
-    (words > 1 && anchor && contextual && unfamiliar * 2 <= words).then_some(result)
+    if period {
+        result.push('.');
+    }
+    let supported = (anchors > 0 && contextual)
+        || (!native && (anchors >= 2 || (words >= 3 && pronoun && proper)));
+    (words > 1 && supported && unfamiliar * 2 <= words).then_some(result)
 }
 
 fn layout_for(dir: Direction) -> LayoutId {
