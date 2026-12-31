@@ -159,6 +159,9 @@ fn measure(
         let results = evaluate(&wrong, typed)?;
         let clean = evaluate(text, target)?;
         for (i, counter) in counts.iter_mut().enumerate() {
+            if i == 1 && text != results[i] && results[i] != wrong {
+                eprintln!("MISMATCH {id} {text:?} {wrong:?} {:?}", results[i]);
+            }
             counter.score(text, &wrong, &results[i], &clean[i])?;
         }
     }
