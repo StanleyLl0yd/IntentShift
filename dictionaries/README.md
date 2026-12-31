@@ -12,11 +12,7 @@ OpenCorpora or similar data is included).
   adjectives, function words) plus simple algorithmic English inflections
   (`s/es/ed/ing/ly/ies`). Frequency ranking proxy: function words appear first,
   followed by the remaining alphabetized forms.
-- `ru_common.txt` - ~8,200 common Russian word forms (lowercase, one per line).
-  Generated offline from hand-curated regular nouns, adjectives, verbs and
-  function words plus simple declension/conjugation rules. A small set of
-  irregular verbs is included explicitly. Frequency ranking proxy: function
-  words appear first, followed by the remaining alphabetized forms.
+- `ru_common.txt` - 8001 Russian forms generated from the project’s own stems.
 - `tech_terms.txt` - brand names, product names, protocols and technical terms
   (mixed case, one per line; matched case-insensitively, including multi-word
   phrases such as `Windows Update` and `VS Code`).
@@ -28,4 +24,32 @@ simple hand-written morphological rules; occasional invalid or missing forms
 are expected for an M0 statistical baseline and are documented as a known
 limitation.
 
-`Data version`: `m0-dict-1` (see `intentshift-bench` metadata).
+`Data version`: `m0-dict-2` (see `intentshift-bench` metadata).
+
+## Воспроизводимая генерация русского словаря
+
+Исходный генератор M0 не вошёл в репозиторий. Для `m0-dict-2` основы и
+группы восстановлены по проектному `ru_common.txt` версии `m0-dict-1`.
+Внешние словари для генерации не требуются. Нужен только Python 3.9+.
+
+Правьте `scripts/ru_stems.txt`. Блоки разделяются пустой строкой.
+
+- `[priority]` сохраняет исходный порядок частотной части списка.
+- `[adjective]` содержит начальные формы. Генератор различает мягкое и
+  твёрдое склонение, основы на г, к, х и шипящие, окончания -ий и -ой.
+- В остальных группах в скобках перечислены окончания, ниже идут основы.
+  Дефис означает нулевое окончание. При чередовании основы части парадигмы
+  можно задать разными группами.
+- `[fixed]` содержит отдельные формы и исключения.
+
+Из корня репозитория выполните
+
+```sh
+python3 scripts/generate_ru.py
+python3 scripts/generate_ru.py --check
+python3 scripts/test_ru.py
+```
+
+CI сверяет результат побайтно и проверяет характерные формы. Тест ядра
+проверяет целостность ручной замены для каждого слова. Эти проверки не
+гарантируют полноты словаря или правильности всех возможных форм.

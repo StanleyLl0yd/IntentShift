@@ -3,8 +3,8 @@
 import unittest
 from pathlib import Path
 
-WORDS = set((Path(__file__).resolve().parents[1] / "dictionaries/ru_common.txt")
-            .read_text(encoding="utf-8").split())
+DICTIONARY = Path(__file__).resolve().parents[1] / "dictionaries/ru_common.txt"
+WORDS = set(DICTIONARY.read_text(encoding="utf-8").split())
 
 
 class RussianForms(unittest.TestCase):
@@ -13,19 +13,28 @@ class RussianForms(unittest.TestCase):
             if lemma.endswith(("кий", "гий", "хий", "жий", "ший", "чий", "щий")):
                 stem = lemma[:-2]
                 with self.subTest(lemma=lemma):
-                    self.assertTrue({stem + "ую", stem + "ая"} <= WORDS)
-                    ending = "ого" if stem[-1] in "кгх" else "его"
-                    self.assertTrue(stem + ending in WORDS)
-        self.assertFalse({w for w in WORDS if w.endswith(("яя", "юю", "ый", "ые"))
-                          and w[-3:-2] in set("кгхжшчщ")})
-        self.assertTrue({"высокую", "горячую", "хорошую", "внешнюю", "третью",
-                         "большие", "городской", "синяя"} <= WORDS)
+                    singular = "ого ое ой ом ому" if stem[-1] in "кгх" else "его ее ей ем ему"
+                    endings = f"ая ую ие им ими их {singular}".split()
+                    self.assertFalse({stem + suffix for suffix in endings} - WORDS)
+        invalid = {
+            w for w in WORDS
+            if len(w) >= 3 and w[-3] in "кгхжшчщ" and w[-2:] in {"яя", "юю", "ый", "ые"}
+        }
+        self.assertFalse(invalid)
+        self.assertFalse({
+            "высокую", "горячую", "хорошую", "внешнюю", "третью",
+            "большие", "городской", "синяя", "большого", "новую",
+        } - WORDS)
 
     def test_nouns_and_verbs(self):
-        self.assertTrue({"денег", "ошибок", "активаций", "ключи", "окна",
-                         "бегут", "пишу", "создаю", "отправлю"} <= WORDS)
-        self.assertFalse(WORDS & {"деньгиы", "ошибкы", "активациь", "ключы",
-                                  "окн", "бежаем", "писаем", "создаваем", "отправю"})
+        self.assertFalse({
+            "денег", "ошибок", "активаций", "ключи", "окна", "ночам",
+            "бегут", "пишу", "создаю", "отправлю", "выполни", "ответь",
+        } - WORDS)
+        self.assertFalse(WORDS & {
+            "деньгиы", "ошибкы", "активациь", "ключы", "окн", "ночям",
+            "бежаем", "браем", "создаваем", "отправю", "выполнь", "ответи",
+        })
 
 
 if __name__ == "__main__":
