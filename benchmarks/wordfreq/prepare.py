@@ -17,8 +17,22 @@ ALPHABET = {"ru": "а-яё", "en": "a-z"}
 ROOT = Path(__file__).resolve().parents[2]
 
 
+PINS = {
+    "wordfreq-ru": "0440613cc765c14a20fb9483225f2fec4d85e66672809076bcec9b29119f9b43",
+    "forms-ru": "9cc2376c59149922c2ec35c1c14e3808047daaba69314bc38a54ac27fe2ed4f7",
+    "wordfreq-en": "dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c",
+    "forms-en": "ca680c179d6f83339f697040f2a3141e27a0d0396e1cfe01dee8c49e4899c35b",
+    "cc0": "5ac7f364195ccee894e76185fc9505b7ed9c1a1b554e69b1a0760668a5f57106",
+    "blind-ru": "490a4ce32c1851c4816606874d3cf7e590dfce9dfb1873b87456396c6d45482d",
+    "blind-en": "409859b1e4a80e4b4270d8e3a0014f5bf50d273e331936111d95c2c1bab93bde",
+}
+
+
 def digest(name, data):
-    print(name, len(data), hashlib.sha256(data).hexdigest(), flush=True)
+    value = hashlib.sha256(data).hexdigest()
+    if name in PINS and value != PINS[name]:
+        raise ValueError(f"{name} differs from the original experiment")
+    print(name, len(data), value, flush=True)
 
 
 def vocabulary(folder, lang):
@@ -86,6 +100,8 @@ if __name__ == "__main__":
     directory = Path(sys.argv[1])
     for language in BLOBS:
         vocabulary(directory, language)
+    if "--vocabulary-only" in sys.argv:
+        sys.exit(0)
     digest("cc0", (directory / "cc0").read_bytes())
     for language in BLOBS:
         holdout(directory, language)

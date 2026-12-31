@@ -17,7 +17,7 @@ concurrency:
 jobs:
   wordfreq:
     if: github.event_name == 'pull_request' && github.head_ref == 'experiment/wordfreq-50k'
-    name: Blind wordfreq comparison
+    name: Wordfreq regression audit
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -36,14 +36,27 @@ jobs:
             curl --fail --silent --show-error --location --retry 2 --max-time 120 \
               "https://raw.githubusercontent.com/rspeer/wordfreq/05bb72ed0b15bd76017456218eeac9fa845e4283/wordfreq/data/$file" -o "$work/$file"
           done
-          curl --fail --silent --show-error --location --retry 2 --max-time 150 \
-            https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$work/cc0"
-          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/prepare.py "$work"
-      - name: Compare release binaries
+          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/prepare.py "$work" --vocabulary-only
+      - name: Record candidate regressions without publishing the data
         run: |
-          rustc -Vv
           work="$RUNNER_TEMP/wordfreq"
-          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/measure.py "$work"
+          mkdir "$work/source"
+          git archive 252da6e53204aed1c7358fce061da211789d7fa4 | tar -xf - -C "$work/source"
+          cp "$work/"*_common.txt "$work/source/dictionaries/"
+          cd "$work/source"
+          cargo test --locked -p intentshift-core --no-run
+          python3 - <<'PY'
+          import re, subprocess
+          run = subprocess.run(["cargo", "test", "--locked", "-p", "intentshift-core",
+                                "--no-fail-fast"], capture_output=True, text=True)
+          checks = re.findall(r"^test ([a-zA-Z0-9_:]+) \.\.\. (ok|FAILED)$", run.stdout, re.M)
+          failed = [name for name, result in checks if result == "FAILED"]
+          print("Candidate checks:", len(checks), "failures:", len(failed), failed)
+          if not checks or (run.returncode and not failed):
+              raise SystemExit("Candidate test execution incomplete")
+          if failed:
+              print("::warning::Experimental dictionary regressions detected")
+          PY
 
   core:
     name: Core (${{ matrix.os }})

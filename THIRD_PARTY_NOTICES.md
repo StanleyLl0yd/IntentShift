@@ -84,3 +84,26 @@ Copyright 2022 Robyn Speer, данные CC BY-SA 4.0.
 IntentShift-blind-20270101 и размер по 1000 предложений на язык. Обе
 выборки происходят из одного источника. Отбор исключает совпадения строк,
 но не все близкие перефразировки. Результаты не используются для настройки.
+
+### Контрольные суммы эксперимента
+
+Метка, байты и SHA-256 по [прогону](https://github.com/StanleyLl0yd/IntentShift/actions/runs/53045100234/job/164253701846). Подробности в [отчёте](benchmarks/wordfreq/README.md).
+
+```text
+wordfreq-ru 4524376 0440613cc765c14a20fb9483225f2fec4d85e66672809076bcec9b29119f9b43
+forms-ru 849704 9cc2376c59149922c2ec35c1c14e3808047daaba69314bc38a54ac27fe2ed4f7
+wordfreq-en 1494836 dffae8066b78dce0a6667cf5f58e567054f902674667090a7ac8a8a44628b05c
+forms-en 408315 ca680c179d6f83339f697040f2a3141e27a0d0396e1cfe01dee8c49e4899c35b
+cc0 41878853 5ac7f364195ccee894e76185fc9505b7ed9c1a1b554e69b1a0760668a5f57106
+blind-ru 87638 490a4ce32c1851c4816606874d3cf7e590dfce9dfb1873b87456396c6d45482d
+blind-en 54648 409859b1e4a80e4b4270d8e3a0014f5bf50d273e331936111d95c2c1bab93bde
+initial/en_common.txt 46254 3e0ec71b515d9f32c6b56713e0a836306ae3939ae6e916d35aacdd7b90e18625
+initial/ru_common.txt 135453 5345bb76b809745d5226af5e5c9576dc8c98616f8934abc056c370d07e7c0aef
+initial/tech_terms.txt 1393 920e11f1f47d3b5901ac7c89216163b640784c37ee6ab6b65a77d8c6ace10e0d
+fixed/en_common.txt 46254 3e0ec71b515d9f32c6b56713e0a836306ae3939ae6e916d35aacdd7b90e18625
+fixed/ru_common.txt 135453 5345bb76b809745d5226af5e5c9576dc8c98616f8934abc056c370d07e7c0aef
+fixed/tech_terms.txt 1393 920e11f1f47d3b5901ac7c89216163b640784c37ee6ab6b65a77d8c6ace10e0d
+wordfreq/en_common.txt 408315 ca680c179d6f83339f697040f2a3141e27a0d0396e1cfe01dee8c49e4899c35b
+wordfreq/ru_common.txt 849704 9cc2376c59149922c2ec35c1c14e3808047daaba69314bc38a54ac27fe2ed4f7
+wordfreq/tech_terms.txt 1393 920e11f1f47d3b5901ac7c89216163b640784c37ee6ab6b65a77d8c6ace10e0d
+```
