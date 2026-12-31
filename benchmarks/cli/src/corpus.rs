@@ -22,10 +22,16 @@ fn rate(count: usize, total: usize) -> Value {
 }
 
 impl Counts {
-    fn report(self) -> Value {
+    fn report(self, vocabulary: &HashSet<&str>) -> Value {
         let n = self.total;
         let mut misses: Vec<_> = self.misses.into_iter().collect();
         misses.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let absent: Vec<_> = misses
+            .iter()
+            .filter(|(word, _)| !vocabulary.contains(word.as_str()))
+            .take(30)
+            .cloned()
+            .collect();
         misses.truncate(30);
         json!({
             "corrected": rate(self.fixed, n),
@@ -36,6 +42,7 @@ impl Counts {
             "false_positives": rate(self.false_positives, n),
             "clean_nonletter_edits": self.punctuation_changes,
             "top_unchanged": misses,
+            "top_absent": absent,
         })
     }
 
@@ -144,12 +151,18 @@ fn measure(
     if ids.len() != 1000 {
         return Err("incomplete corpus".into());
     }
+    let dictionary = if target == LayoutId::RuJcuken {
+        super::RU_SRC
+    } else {
+        super::EN_SRC
+    };
+    let vocabulary = dictionary.lines().collect();
     let [phrase, manual, online] = counts;
     Ok(json!({
         "sentences": ids.len(),
-        "phrase": phrase.report(),
-        "manual": manual.report(),
-        "online": online.report(),
+        "phrase": phrase.report(&vocabulary),
+        "manual": manual.report(&vocabulary),
+        "online": online.report(&vocabulary),
     }))
 }
 
