@@ -212,7 +212,10 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
             if !body[i + 1..].starts_with(char::is_whitespace) {
                 return false;
             }
-            let word = body[..=i].split_whitespace().next_back().unwrap_or_default();
+            let word = body[..=i]
+                .split_whitespace()
+                .next_back()
+                .unwrap_or_default();
             !word.is_ascii()
                 || !dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
         })
@@ -1037,9 +1040,9 @@ fn russian_phrase(slice: &str) -> Option<String> {
         }
         let lower = word.to_ascii_lowercase();
         if dict::is_tech(&lower)
-            || !word.chars().all(|c| {
-                c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c)
-            })
+            || !word
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c))
         {
             return None;
         }
