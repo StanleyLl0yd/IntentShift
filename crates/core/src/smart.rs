@@ -202,8 +202,7 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
-    if frag[..boundary].ends_with('.')
-        && body[boundary..].starts_with(|c: char| !c.is_whitespace())
+    if frag[..boundary].ends_with('.') && body[boundary..].starts_with(|c: char| !c.is_whitespace())
     {
         return None;
     }

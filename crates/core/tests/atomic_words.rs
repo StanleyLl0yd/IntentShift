@@ -68,8 +68,12 @@ proptest! {
     ) {
         let input = format!("{left}{key}{right}{tail}");
         let whole = convert(&input, Direction::UsToRu);
-        for actual in results(&input) {
-            prop_assert!(actual == input || actual == whole, "{} -> {}", input, actual);
+        for prefix in ["", "ghbdtn "] {
+            let phrase = format!("{prefix}{input}");
+            for output in results(&phrase) {
+                let actual = output.split_whitespace().next_back().unwrap_or_default();
+                prop_assert!(actual == input || actual == whole, "{} -> {}", phrase, output);
+            }
         }
     }
 }
