@@ -7,6 +7,10 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default)]
 struct Counts {
+    sentences: usize,
+    exact: usize,
+    untouched: usize,
+    clean_changed: usize,
     total: usize,
     fixed: usize,
     partial: usize,
@@ -34,6 +38,12 @@ impl Counts {
             .collect();
         misses.truncate(30);
         json!({
+            "sentence": {
+                "corrected": rate(self.exact, self.sentences),
+                "mixed": rate(self.sentences - self.exact - self.untouched, self.sentences),
+                "unchanged": rate(self.untouched, self.sentences),
+                "false_positives": rate(self.clean_changed, self.sentences),
+            },
             "corrected": rate(self.fixed, n),
             "partial": rate(self.partial, n),
             "unchanged": rate(self.missed, n),
@@ -55,6 +65,10 @@ impl Counts {
         if input.len() != n || output.len() != n || control.len() != n {
             return Err("layout conversion changed character count".into());
         }
+        self.sentences += 1;
+        self.exact += usize::from(result == text);
+        self.untouched += usize::from(result == wrong && result != text);
+        self.clean_changed += usize::from(clean != text);
         let mut i = 0;
         while i < n {
             if !source[i].is_alphabetic() {
@@ -206,6 +220,20 @@ pub(super) fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn score_sentences_including_punctuation() -> Result<(), String> {
+        let mut c = Counts::default();
+        for output in ["он.", "jy.", "он/", "jн."] {
+            c.score("он.", "jy.", output, "он!")?;
+        }
+        let r = c.report(&HashSet::new());
+        assert_eq!(r["sentence"]["corrected"]["count"], 1);
+        assert_eq!(r["sentence"]["unchanged"]["count"], 1);
+        assert_eq!(r["sentence"]["mixed"]["count"], 2);
+        assert_eq!(r["sentence"]["false_positives"]["count"], 4);
+        Ok(())
+    }
 
     #[test]
     fn score_original_word_boundaries_and_partial_edits() -> Result<(), String> {

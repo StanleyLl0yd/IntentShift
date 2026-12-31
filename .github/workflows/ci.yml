@@ -88,7 +88,9 @@ jobs:
           84afa7748708d043acdc8049ae912aa8195b5ae511e5c0cc47a617a500b6aea9  benchmarks/corpus/rus.tsv
           a0445755643acc2b0f49d49cac191b6f559a38c95a6f867e686e1c0ccce2d9a7  benchmarks/corpus/eng.tsv
           HASHES
-          ./target/release/intentshift-bench --corpus
+          ./target/release/intentshift-bench --corpus > "$RUNNER_TEMP/corpus.json"
+          cat "$RUNNER_TEMP/corpus.json"
+          python3 benchmarks/corpus/check_sentences.py "$RUNNER_TEMP/corpus.json"
 
   windows-native:
     name: Windows native adapter fixture
