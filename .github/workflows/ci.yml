@@ -15,6 +15,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  wordfreq:
+    if: github.event_name == 'pull_request' && github.head_ref == 'experiment/wordfreq-50k'
+    name: Blind wordfreq comparison
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout experiment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare temporary evaluation data
+        run: |
+          work="$RUNNER_TEMP/wordfreq"
+          mkdir "$work"
+          python3 -m pip install --only-binary=:all: --no-deps --target "$work/lib" msgpack==1.1.1
+          for lang in ru en; do
+            file="large_${lang}.msgpack.gz"
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+              "https://raw.githubusercontent.com/rspeer/wordfreq/05bb72ed0b15bd76017456218eeac9fa845e4283/wordfreq/data/$file" -o "$work/$file"
+          done
+          curl --fail --silent --show-error --location --retry 2 --max-time 150 \
+            https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$work/cc0"
+          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/prepare.py "$work"
+      - name: Compare release binaries
+        run: |
+          rustc -Vv
+          work="$RUNNER_TEMP/wordfreq"
+          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/measure.py "$work"
+
   core:
     name: Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
