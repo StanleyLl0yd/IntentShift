@@ -16,7 +16,7 @@ use intentshift_platform::{
     TargetIdentity, TextAdapter, VerifiedState,
 };
 
-const DATA_VERSION: &str = "m0-dict-1";
+const DATA_VERSION: &str = "m0-dict-2";
 const EN_SRC: &str = include_str!("../../../dictionaries/en_common.txt");
 const RU_SRC: &str = include_str!("../../../dictionaries/ru_common.txt");
 const TECH_SRC: &str = include_str!("../../../dictionaries/tech_terms.txt");
