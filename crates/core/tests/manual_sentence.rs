@@ -53,3 +53,19 @@ fn previous_sentence_and_suffix_are_untouched() {
     assert_eq!(correct(text, text), text);
     assert_eq!(correct("ghbdtn", ""), "ghbdtn");
 }
+
+#[test]
+fn every_russian_dictionary_word_is_atomic_at_the_caret() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let words = include_str!("../../../dictionaries/ru_common.txt");
+    let mut failures = Vec::new();
+    for word in words.split_whitespace() {
+        let input = convert(word, Direction::RuToEn);
+        let actual = correct(&input, &input);
+        if actual != word && actual != input {
+            failures.push((word, input, actual));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
