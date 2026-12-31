@@ -866,7 +866,7 @@ fn english_phrase(slice: &str) -> Option<String> {
     let mut result = String::new();
     let mut words = 0;
     let mut unfamiliar = 0;
-    let mut anchor = false;
+    let mut anchors = 0;
     let mut contextual = false;
     let mut pronoun = false;
     let mut proper = false;
@@ -925,7 +925,7 @@ fn english_phrase(slice: &str) -> Option<String> {
             native |= russian;
             pronoun |= stem == "I";
             proper |= name;
-            anchor |= known;
+            anchors += usize::from(known);
             contextual |= (short || name || contraction) && !russian;
             words += 1;
             result.push_str(&mapped);
@@ -935,8 +935,9 @@ fn english_phrase(slice: &str) -> Option<String> {
     if period {
         result.push('.');
     }
-    let supported = anchor || (words >= 3 && pronoun && proper && !native);
-    (words > 1 && supported && (contextual || period) && unfamiliar * 2 <= words).then_some(result)
+    let supported = (anchors > 0 && contextual)
+        || (!native && (anchors >= 2 || (words >= 3 && pronoun && proper)));
+    (words > 1 && supported && unfamiliar * 2 <= words).then_some(result)
 }
 
 fn layout_for(dir: Direction) -> LayoutId {
