@@ -896,7 +896,7 @@ fn is_mapped_letter_punct(c: char) -> bool {
 const LETTER_KEYS: &str = "[]{};:,<>`~'\"";
 
 fn mapped_word(word: &str) -> bool {
-    if word.len() < 4 || !word.is_ascii() {
+    if !word.is_ascii() || (word.len() < 4 && !word.contains(['`', '~'])) {
         return false;
     }
     let mut punctuation = false;
