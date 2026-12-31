@@ -995,7 +995,19 @@ fn is_mapped_letter_punct(c: char) -> bool {
 
 const LETTER_KEYS: &str = "[]{};:,<>`~'\"";
 
-fn mapped_word(word: &str) -> bool {
+fn yo_context(slice: &str) -> bool {
+    slice.contains(['`', '~'])
+        && slice.split_whitespace().all(|word| {
+            let word = word.trim_end_matches(['!', '?', '.']);
+            if !word.is_ascii() {
+                return dict::is_ru(&word.to_lowercase());
+            }
+            !dict::is_en(&word.to_ascii_lowercase())
+                && dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
+        })
+}
+
+fn mapped_word(word: &str, allow_yo: bool) -> bool {
     if !word.is_ascii() || (word.len() < 4 && !word.contains(['`', '~'])) {
         return false;
     }
@@ -1015,7 +1027,8 @@ fn mapped_word(word: &str) -> bool {
     let stem = word
         .trim_matches(|c: char| !c.is_ascii_alphabetic())
         .to_ascii_lowercase();
-    if dict::is_en(&stem) || dict::is_tech(&stem) {
+    let yo = allow_yo && word.ends_with(['`', '~']) && stem.len() + 1 == word.len();
+    if (dict::is_en(&stem) && !yo) || dict::is_tech(&stem) {
         return false;
     }
     dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
@@ -1031,6 +1044,7 @@ fn ambiguous_word(word: &str) -> bool {
 }
 
 fn tokenize(s: &str) -> Vec<Token> {
+    let allow_yo = yo_context(s);
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -1041,7 +1055,7 @@ fn tokenize(s: &str) -> Vec<Token> {
         if !c.is_whitespace() && (i == 0 || chars[i - 1].1.is_whitespace()) {
             let word = s[start..].split_whitespace().next().unwrap_or_default();
             let candidate = word.trim_end_matches(['!', '?']);
-            let exact = mapped_word(candidate);
+            let exact = mapped_word(candidate, allow_yo);
             let unit = if exact {
                 candidate
             } else {
@@ -1171,7 +1185,7 @@ mod tests {
             assert_eq!(apply(input, &manual_all(input)), expected);
         }
         for word in ["hello,", "user:admin", "foo[bar]", "a,b", "ghbdtn:"] {
-            assert!(!mapped_word(word));
+            assert!(!mapped_word(word, false));
         }
     }
 
