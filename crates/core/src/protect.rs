@@ -60,6 +60,7 @@ pub fn detect_protected(text: &str) -> Vec<ProtectedSpan> {
     // 2. Structural multi-token constructs (JSON arrays/objects, tags, SQL, YAML).
     scan_json(text, bytes, &code_spans, &mut cands);
     scan_tags(text, bytes, &code_spans, &mut cands);
+    scan_assignments(text, &mut cands);
     scan_sql_lines(text, bytes, &code_spans, &mut cands);
     scan_yaml_lines(text, bytes, &code_spans, &mut cands);
 
@@ -309,6 +310,29 @@ fn scan_tags(text: &str, bytes: &[u8], code: &[(usize, usize)], out: &mut Vec<Ca
             }
         }
         i += 1;
+    }
+}
+
+fn scan_assignments(text: &str, out: &mut Vec<Candidate>) {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        let Some((lhs, rhs)) = line.split_once('=') else {
+            continue;
+        };
+        let name = lhs.trim();
+        if !name.is_empty()
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && rhs.contains(['+', '-', '*', '/', '%', '^'])
+            && rhs.bytes().any(|b| b.is_ascii_alphanumeric())
+        {
+            out.push(Candidate {
+                start,
+                end: start + line.trim_end().len(),
+                kind: ProtectedKind::SqlOrStructured,
+            });
+        }
     }
 }
 

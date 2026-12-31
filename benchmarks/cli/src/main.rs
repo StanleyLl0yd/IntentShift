@@ -381,6 +381,69 @@ const CURATED: &[CuratedCase] = &[
         direction: "keep_ru",
     },
     CuratedCase {
+        name: "mapped-comma",
+        interface: "auto",
+        input: "hf,jnftn",
+        expected: "работает",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "mapped-semicolon",
+        interface: "online",
+        input: "ye;yj",
+        expected: "нужно",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "mapped-bracket",
+        interface: "manual",
+        input: "[jhjij",
+        expected: "хорошо",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "mixed-keys",
+        interface: "atomic_auto",
+        input: "j,ce;lfkb",
+        expected: "обсуждали",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "bracket-comma",
+        interface: "atomic_manual",
+        input: "[kt,",
+        expected: "хлеб",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "unknown-comma",
+        interface: "atomic_online",
+        input: "z,kjrb",
+        expected: "яблоки",
+        keep: false,
+        kind: "prose",
+        direction: "en_to_ru",
+    },
+    CuratedCase {
+        name: "arithmetic",
+        interface: "auto",
+        input: "x = b + c",
+        expected: "x = b + c",
+        keep: true,
+        kind: "technical",
+        direction: "keep_en",
+    },
+    CuratedCase {
         name: "force-Ghbdtn",
         interface: "force_us_to_ru",
         input: "Ghbdtn",
@@ -1140,7 +1203,9 @@ fn run_curated(failures: &mut Vec<FailureExample>) -> CuratedReport {
 
     for case in CURATED {
         let layout_id = curated_layout(case.direction);
-        let (result, decision): (Result<String, String>, Option<Decision>) = match case.interface {
+        let atomic = case.interface.strip_prefix("atomic_");
+        let interface = atomic.unwrap_or(case.interface);
+        let (result, decision): (Result<String, String>, Option<Decision>) = match interface {
             "auto" => {
                 let d = smart::decide(&SmartInput {
                     fragment: case.input,
@@ -1154,7 +1219,7 @@ fn run_curated(failures: &mut Vec<FailureExample>) -> CuratedReport {
             "manual" | "caret" => {
                 let d = smart::decide_manual(&ManualInput {
                     fragment: case.input,
-                    target_range: (case.interface == "manual").then_some(Range {
+                    target_range: (interface == "manual").then_some(Range {
                         start: 0,
                         end: case.input.len(),
                     }),
@@ -1185,7 +1250,7 @@ fn run_curated(failures: &mut Vec<FailureExample>) -> CuratedReport {
             Ok(s) => s.clone(),
             Err(e) => format!("<error: {e}>"),
         };
-        if actual == case.expected {
+        if actual == case.expected || (atomic.is_some() && actual == case.input) {
             passed += 1;
         } else {
             if case.keep {

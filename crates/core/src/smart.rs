@@ -202,6 +202,10 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
+    if frag[..boundary].ends_with('.') && body[boundary..].starts_with(|c: char| !c.is_whitespace())
+    {
+        return None;
+    }
     trim(boundary, end)
 }
 
@@ -882,6 +886,8 @@ fn is_mapped_letter_punct(c: char) -> bool {
     c == '.'
 }
 
+const LETTER_KEYS: &str = "[]{};:,<>`~'\"";
+
 fn mapped_word(word: &str) -> bool {
     if word.len() < 4 || !word.is_ascii() {
         return false;
@@ -891,7 +897,7 @@ fn mapped_word(word: &str) -> bool {
         if c.is_ascii_alphabetic() || c == '.' {
             continue;
         }
-        if !"[]{};:,<>`~'\"".contains(c) {
+        if !LETTER_KEYS.contains(c) {
             return false;
         }
         punctuation = true;
@@ -908,6 +914,15 @@ fn mapped_word(word: &str) -> bool {
     dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
 }
 
+fn ambiguous_word(word: &str) -> bool {
+    word.is_ascii()
+        && word.chars().any(|c| LETTER_KEYS.contains(c))
+        && word.chars().any(|c| c.is_ascii_alphabetic())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c))
+}
+
 fn tokenize(s: &str) -> Vec<Token> {
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = Vec::new();
@@ -915,16 +930,23 @@ fn tokenize(s: &str) -> Vec<Token> {
     let n = chars.len();
     while i < n {
         let (start, c) = chars[i];
-        // Only join punctuation for a complete dictionary match at a word boundary.
+        // Keep unknown punctuation-key words intact instead of scoring their pieces.
         if !c.is_whitespace() && (i == 0 || chars[i - 1].1.is_whitespace()) {
             let word = s[start..].split_whitespace().next().unwrap_or_default();
-            if mapped_word(word) {
+            let candidate = word.trim_end_matches(['!', '?']);
+            let exact = mapped_word(candidate);
+            let unit = if exact {
+                candidate
+            } else {
+                candidate.trim_end_matches(':')
+            };
+            if exact || ambiguous_word(unit) {
                 out.push(Token {
                     start,
-                    end: start + word.len(),
-                    script: Script::Latin,
+                    end: start + unit.len(),
+                    script: if exact { Script::Latin } else { Script::Other },
                 });
-                i += word.len();
+                i += unit.len();
                 continue;
             }
         }
