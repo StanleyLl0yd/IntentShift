@@ -15,6 +15,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL --retry 2 --max-time 120 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$RUNNER_TEMP/cc0"
+          python3 benchmarks/corpus/sample.py "$RUNNER_TEMP/cc0"
+          for file in benchmarks/corpus/{rus,eng}.tsv; do
+            echo "Sample $file"
+            gzip -nc "$file" | base64 -w 3000 | sed 's/^/TSV /'
+          done
+
   core:
     name: Core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
