@@ -32,7 +32,22 @@ jobs:
       - name: Russian word forms
         if: matrix.os == 'ubuntu-24.04'
         run: |
+          python3 scripts/generate_ru.py --check
           python3 scripts/test_ru.py
+
+      - name: One-time Russian vocabulary audit
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install --only-binary=:all: pymorphy3==2.0.3 pymorphy3-dicts-ru==2.4.417150.4580142
+          "$RUNNER_TEMP/audit/bin/python" - <<'PY'
+          from pathlib import Path
+          import pymorphy3
+          morph = pymorphy3.MorphAnalyzer()
+          words = Path("dictionaries/ru_common.txt").read_text().split()
+          unknown = [word for word in words if not morph.word_is_known(word)]
+          print("Audit", len(words), len(unknown), " ".join(unknown))
+          PY
 
       - name: Toolchain
         shell: bash
