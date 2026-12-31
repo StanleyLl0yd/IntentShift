@@ -857,6 +857,7 @@ impl<'a> Planner<'a> {
 fn english_phrase(slice: &str) -> Option<String> {
     let mut result = String::new();
     let mut words = 0;
+    let mut unfamiliar = 0;
     let mut anchor = false;
     let mut contextual = false;
     for piece in slice.split_inclusive(|c: char| !c.is_alphabetic() && !matches!(c, '\'' | '’')) {
@@ -901,17 +902,21 @@ fn english_phrase(slice: &str) -> Option<String> {
                 && stem.len() > 1
                 && stem[1..].bytes().all(|b| b.is_ascii_lowercase())
                 && lower.contains(['a', 'e', 'i', 'o', 'u', 'y']);
+            let russian = dict::is_ru(&word.to_lowercase());
             if !(known || short || name || contraction) {
-                return None;
+                if russian || !lower.contains(['a', 'e', 'i', 'o', 'u', 'y']) {
+                    return None;
+                }
+                unfamiliar += 1;
             }
             anchor |= known;
-            contextual |= (short || name || contraction) && !dict::is_ru(&word.to_lowercase());
+            contextual |= (short || name || contraction) && !russian;
             words += 1;
             result.push_str(&mapped);
         }
         result.push_str(gap);
     }
-    (words > 1 && anchor && contextual).then_some(result)
+    (words > 1 && anchor && contextual && unfamiliar * 2 <= words).then_some(result)
 }
 
 fn layout_for(dir: Direction) -> LayoutId {
