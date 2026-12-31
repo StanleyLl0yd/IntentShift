@@ -169,3 +169,65 @@ fn yo_key_with_an_english_stem() {
         assert_eq!(correct(text, text), text);
     }
 }
+
+#[test]
+fn russian_letter_keys_in_context() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let mut failures = Vec::new();
+    for phrase in [
+        "это мне",
+        "он это сделал.",
+        "я жду",
+        "он был",
+        "это хлеб.",
+        "это объект",
+        "я люблю это.",
+        "это ещё раз",
+        "это их",
+        "это юг",
+        "это нож",
+    ] {
+        let typed = convert(phrase, Direction::RuToEn);
+        let actual = correct(&typed, &typed);
+        if actual != phrase {
+            failures.push((typed, actual));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn preserve_quotes_and_code() {
+    for input in [
+        "say 'hello' now",
+        "use 'to' here",
+        "I don't know.",
+        "let x = 'nj';",
+        "run `'nj vyt` now",
+        "print(\"hello\")",
+    ] {
+        assert_eq!(correct(input, input), input);
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn short_russian_sentences_are_atomic(
+        words in proptest::collection::vec(proptest::sample::select(vec![
+            "это", "мне", "он", "сделал", "я", "жду", "был", "хлеб", "объект",
+            "люблю", "ещё", "их", "юг", "нож", "ёж", "эхо", "съезд", "хочу",
+        ]), 2..=5),
+    ) {
+        use intentshift_core::layout::{Direction, convert};
+
+        let body = words.join(" ");
+        let expected = format!("{body}.");
+        let typed = convert(&body, Direction::RuToEn);
+        for end in ["/", "."] {
+            let input = format!("{typed}{end}");
+            let actual = correct(&input, &input);
+            proptest::prop_assert!(actual == expected || actual == input, "{input} -> {actual}");
+        }
+    }
+}
