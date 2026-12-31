@@ -295,9 +295,7 @@ impl<'a> Planner<'a> {
         }
 
         if self.manual {
-            if !has_protected_or_tech
-                && let Some(english) = english_phrase(slice)
-            {
+            if !has_protected_or_tech && let Some(english) = english_phrase(slice) {
                 return Decision::replace(
                     Range {
                         start: self.base,
