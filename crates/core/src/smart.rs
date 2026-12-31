@@ -196,15 +196,18 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
             1
         };
         let mut mapped = layout::convert(word, Direction::UsToRu).to_lowercase();
-        let bare = dict::is_ru(&mapped);
+        let multi = body.contains(char::is_whitespace);
         for count in 1..=dots {
             mapped.push('ю');
             if dict::is_ru(&mapped) {
-                if bare && dots == 1 && body.contains(char::is_whitespace) {
+                if multi && dots == 1 && prefix.ends_with('.') {
                     return None;
                 }
                 end = body.len() + count;
             }
+        }
+        if multi && prefix[end..] == ".." {
+            return None;
         }
     }
     let boundary = body
@@ -227,7 +230,15 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .next_back()
         .unwrap_or(0);
     if body[..boundary].ends_with('.') {
-        let before = body[..boundary - 1].split_whitespace().next_back()?;
+        let mut previous = body[..boundary - 1].split_whitespace().rev();
+        let before = previous.next()?;
+        if let Some(left) = previous.next()
+            && left.is_ascii()
+            && !dict::is_en(&left.to_ascii_lowercase())
+            && dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
+        {
+            return None;
+        }
         if before.is_ascii()
             && !dict::is_en(&before.to_ascii_lowercase())
             && !dict::is_ru(&layout::convert(before, Direction::UsToRu).to_lowercase())
@@ -1047,8 +1058,10 @@ fn russian_phrase(slice: &str) -> Option<String> {
     let mut words = 0;
     let mut evidence = 0;
     let mut strong = false;
-    if slice.matches('"').count() >= 2 || slice.matches('\'').count() >= 2 {
-        return None;
+    for quote in ['"', '\''] {
+        if slice.contains(quote) && slice.split_whitespace().any(|w| w.ends_with(quote)) {
+            return None;
+        }
     }
     let body = slice.strip_suffix('/').unwrap_or(slice);
     for piece in body.split_inclusive(char::is_whitespace) {
@@ -1066,16 +1079,19 @@ fn russian_phrase(slice: &str) -> Option<String> {
             return None;
         }
         let mut mapped = layout::convert(word, Direction::UsToRu);
-        if word.ends_with([',', ':'])
-            && !dict::is_ru(&mapped.to_lowercase())
-            && !slice.ends_with('/')
-        {
-            let mark = word.chars().next_back()?;
-            mapped.pop();
-            if !dict::is_ru(&mapped.to_lowercase()) {
+        let mut mark = None;
+        if word.ends_with([',', ':']) && !slice.ends_with('/') {
+            let last = mapped.pop()?;
+            let bare = dict::is_ru(&mapped.to_lowercase());
+            let full = dict::is_ru(&format!("{mapped}{last}").to_lowercase());
+            if bare == full {
                 return None;
             }
-            mapped.push(mark);
+            if bare {
+                mark = word.chars().next_back();
+            } else {
+                mapped.push(last);
+            }
         }
         let key = mapped.to_lowercase();
         let exact = dict::is_ru(&key);
@@ -1089,6 +1105,7 @@ fn russian_phrase(slice: &str) -> Option<String> {
         }
         words += 1;
         result.push_str(&mapped);
+        result.extend(mark);
         result.push_str(&piece[word.len()..]);
     }
     if slice.ends_with('/') {
