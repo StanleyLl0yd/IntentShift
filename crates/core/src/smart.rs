@@ -184,16 +184,19 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     let prefix = frag[..cursor].trim_end();
     let body = prefix.trim_end_matches(['.', '!', '?']);
     let mut end = body.len();
-    // A final US period can also be the last letter of a Russian word.
+    // Prefer the longest dictionary ending (юю before ю), preserving punctuation.
     if prefix[end..].starts_with('.')
         && let Some(word) = body.split_whitespace().next_back()
         && word.is_ascii()
         && !dict::is_en(&word.to_ascii_lowercase())
     {
-        let candidate = &prefix[end - word.len()..=end];
-        let mapped = layout::convert(candidate, Direction::UsToRu);
-        if dict::is_ru(&mapped.to_lowercase()) {
-            end += 1;
+        let dots = if prefix[end..].starts_with("..") { 2 } else { 1 };
+        let mut mapped = layout::convert(word, Direction::UsToRu).to_lowercase();
+        for count in 1..=dots {
+            mapped.push('ю');
+            if dict::is_ru(&mapped) {
+                end = body.len() + count;
+            }
         }
     }
     let boundary = body

@@ -31,6 +31,9 @@ fn manual_sentence_end() {
         ("ghbdtn...  ", "привет...  "),
         ("ghbdtn?!\r\n", "привет?!\r\n"),
         ("pyf.", "знаю"),
+        ("dytiy..", "внешнюю"),
+        ("dytiy...!", "внешнюю.!"),
+        ("dyenhtyy..", "внутреннюю"),
     ] {
         let actual = correct(input, input);
         if actual != expected {
