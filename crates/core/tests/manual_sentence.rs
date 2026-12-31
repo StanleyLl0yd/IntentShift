@@ -110,3 +110,39 @@ fn manual_short_letters_do_not_supply_their_own_context() {
         assert_eq!(correct(input, input), input);
     }
 }
+
+#[test]
+fn manual_period_examples() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let mut failures = Vec::new();
+    for phrase in ["We can't go.", "I like it.", "I saw Tom."] {
+        let typed = convert(phrase, Direction::UsToRu);
+        let actual = correct(&typed, &typed);
+        if actual != phrase {
+            failures.push((typed, actual));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+proptest::proptest! {
+    #[test]
+    fn short_manual_sentences_are_atomic(
+        words in proptest::collection::vec(proptest::sample::select(vec![
+            "I", "a", "We", "can't", "go", "like", "it", "saw", "Tom", "he",
+            "will", "not", "know", "the", "answer", "speak", "quietly", "Alice",
+        ]), 2..=5),
+    ) {
+        use intentshift_core::layout::{Direction, convert};
+
+        let body = words.join(" ");
+        let expected = format!("{body}.");
+        let typed = convert(&body, Direction::UsToRu);
+        for end in ['ю', '.'] {
+            let input = format!("{typed}{end}");
+            let actual = correct(&input, &input);
+            proptest::prop_assert!(actual == expected || actual == input, "{input} -> {actual}");
+        }
+    }
+}
