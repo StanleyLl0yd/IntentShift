@@ -197,10 +197,18 @@ mod tests {
     #[test]
     fn score_original_word_boundaries_and_partial_edits() -> Result<(), String> {
         let mut c = Counts::default();
-        c.score("Я хочу хлеб!", "Z [jxe [kt,!", "Я хочу [ле,!", "Я хочу хлеб!")?;
+        c.score(
+            "Я хочу хлеб!",
+            "Z [jxe [kt,!",
+            "Я хочу [ле,!",
+            "Я хочу хлеб!",
+        )?;
         assert_eq!((c.total, c.fixed, c.partial, c.missed), (3, 2, 1, 0));
         c.score("I'm here.", "Ш'ь руку.", "Ш'ь here.", "I'm руку.")?;
-        assert_eq!((c.total, c.fixed, c.missed, c.false_positives), (5, 3, 1, 1));
+        assert_eq!(
+            (c.total, c.fixed, c.missed, c.false_positives),
+            (5, 3, 1, 1)
+        );
         assert!(c.score("a", "ф", "", "a").is_err());
         Ok(())
     }
