@@ -190,7 +190,11 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         && word.is_ascii()
         && !dict::is_en(&word.to_ascii_lowercase())
     {
-        let dots = if prefix[end..].starts_with("..") { 2 } else { 1 };
+        let dots = if prefix[end..].starts_with("..") {
+            2
+        } else {
+            1
+        };
         let mut mapped = layout::convert(word, Direction::UsToRu).to_lowercase();
         for count in 1..=dots {
             mapped.push('ю');
