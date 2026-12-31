@@ -236,7 +236,7 @@ struct Planner<'a> {
 
 impl<'a> Planner<'a> {
     fn run(&self, slice: &str) -> Decision {
-        let tokens = tokenize(slice);
+        let tokens = tokenize(slice, self.online);
         if tokens.is_empty() {
             if !self.spans.is_empty() {
                 return Decision::keep(ReasonCode::ProtectedFragment, 0.0);
@@ -1115,7 +1115,7 @@ fn ambiguous_word(word: &str) -> bool {
             .all(|c| c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c))
 }
 
-fn tokenize(s: &str) -> Vec<Token> {
+fn tokenize(s: &str, online: bool) -> Vec<Token> {
     let allow_yo = yo_context(s);
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = Vec::new();
@@ -1127,7 +1127,11 @@ fn tokenize(s: &str) -> Vec<Token> {
         if !c.is_whitespace() && (i == 0 || chars[i - 1].1.is_whitespace()) {
             let word = s[start..].split_whitespace().next().unwrap_or_default();
             let candidate = word.trim_end_matches(['!', '?']);
-            let exact = mapped_word(candidate, allow_yo);
+            let exact = mapped_word(candidate, allow_yo)
+                && (!online
+                    || candidate.len() >= 4
+                    || candidate.contains(['`', '~'])
+                    || script_of(&s[..start]) == Script::Cyrillic);
             let unit = if exact {
                 candidate
             } else {
