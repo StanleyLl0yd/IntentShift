@@ -555,13 +555,29 @@ impl<'a> Planner<'a> {
             let context = tokens.iter().any(|t| {
                 let key = slice[t.start..t.end].to_lowercase();
                 match t.script {
-                    Script::Latin => dict::is_ru(&layout::convert(&key, Direction::UsToRu)),
+                    Script::Latin => {
+                        !dict::is_en(&key)
+                            && dict::is_ru(&layout::convert(&key, Direction::UsToRu))
+                    }
                     Script::Cyrillic => dict::is_en(&layout::convert(&key, Direction::RuToEn)),
                     _ => false,
                 }
             });
             let mixed = self.online && n > 2 && script_of(slice) == Script::Other;
-            let syntax = slice.contains(['=', '(', ')', '/']);
+            let compact_id = slice.split_whitespace().any(|w| {
+                w.bytes().any(|b| b.is_ascii_digit()) && w.bytes().any(|b| b.is_ascii_alphabetic())
+            });
+            let implausible = tokens.iter().any(|t| {
+                let w = &slice[t.start..t.end];
+                if t.script != Script::Cyrillic || w.chars().count() < 2 {
+                    return false;
+                }
+                let mapped = layout::convert(w, Direction::RuToEn).to_lowercase();
+                !mapped.contains(['a', 'e', 'i', 'o', 'u', 'y']) && !dict::is_en(&mapped)
+            });
+            let syntax = compact_id
+                || (implausible && script_of(slice) == Script::Cyrillic)
+                || slice.contains(['=', '(', ')', '/']);
             if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];

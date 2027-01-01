@@ -481,3 +481,26 @@ fn short_chat_with_strong_ngram_evidence() {
     assert_eq!(automatic("ofc ghble"), "щас приду");
     assert_eq!(correct("ofc ghble", "ofc ghble"), "щас приду");
 }
+
+#[test]
+fn ambiguous_chat_stays_clean_at_every_boundary() {
+    use intentshift_core::Mode;
+    use intentshift_core::smart::decide_online_prefix;
+
+    for text in ["k8s svc ns pod", "ок ща гляну", "aka vs"] {
+        assert_eq!(automatic(text), text);
+        assert_eq!(correct(text, text), text);
+        let mut prefix = String::new();
+        for word in text.split_whitespace() {
+            prefix.push_str(word);
+            prefix.push(' ');
+            let layout = if text.is_ascii() {
+                LayoutId::UsQwerty
+            } else {
+                LayoutId::RuJcuken
+            };
+            let decision = decide_online_prefix(&prefix, layout, Mode::Automatic);
+            assert!(matches!(decision.action, Action::KeepUnchanged), "{prefix}");
+        }
+    }
+}
