@@ -140,6 +140,8 @@ fn measure(
     direction: Direction,
 ) -> Result<Value, String> {
     let mut counts: [Counts; 3] = Default::default();
+    let mut unchanged_ids = Vec::new();
+    let mut online_false_ids = Vec::new();
     let mut mixed_ids = BTreeMap::new();
     let mut mixed_causes = BTreeMap::<&str, usize>::new();
     let mut terminal_misses = 0;
@@ -185,6 +187,12 @@ fn measure(
             only_punctuation += 1;
         }
         let clean = evaluate(text, target)?;
+        if online == &wrong {
+            unchanged_ids.push(id);
+        }
+        if clean[2] != text {
+            online_false_ids.push(id);
+        }
         for (i, counter) in counts.iter_mut().enumerate() {
             counter.score(text, &wrong, &results[i], &clean[i])?;
         }
@@ -201,6 +209,8 @@ fn measure(
     let [phrase, manual, online] = counts;
     Ok(json!({
         "sentences": ids.len(),
+        "online_unchanged_ids": unchanged_ids,
+        "online_false_ids": online_false_ids,
         "online_mixed_ids": mixed_ids,
         "online_mixed_causes": mixed_causes,
         "online_terminal_misses": terminal_misses,

@@ -294,7 +294,10 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
                 && !dict::is_en(&word)
                 && dict::is_ru(&layout::convert(&word, Direction::UsToRu))
         });
-        if !direct && support < 2 {
+        let source = last.to_ascii_lowercase();
+        let target = layout::convert(&source, Direction::UsToRu);
+        let margin = ngrams::score(Language::Ru, &target) - ngrams::score(Language::En, &source);
+        if !direct && (support < 2 || (!known && margin < NGRAM_MARGIN_AUTO)) {
             return None;
         }
     } else if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
@@ -706,7 +709,13 @@ impl<'a> Planner<'a> {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
-                    if !dict::is_en(&mapped) {
+                    if !dict::is_en(&mapped)
+                        && word
+                            .to_lowercase()
+                            .matches(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
+                            .count()
+                            > 1
+                    {
                         *proposal = Proposal::keep(ReasonCode::ShortAmbiguousToken);
                     }
                 }

@@ -59,12 +59,13 @@ def rows(directory):
             len(pairs), sum(r["exact"][i] for r in pairs),
             sum(r["changed"][i] for r in pairs), len(pairs)
         ]
-        print("Pair hits", sys.argv[2], mode, [j for j, r in enumerate(pairs) if r["exact"][i]])
     causes = corpus["ru"]["online_mixed_causes"]
+    if len(corpus["ru"]["online_mixed_ids"]) != sum(causes.values()):
+        sys.exit("Missing mixed sentence IDs")
     if sum(causes.values()) != result["speech/ru/online"][3]:
         sys.exit("Incomplete RU online classification")
     print("RU online mixed", sys.argv[2], causes)
-    return result
+    return result, corpus
 
 
 def compare(current, reference):
@@ -86,7 +87,17 @@ def compare(current, reference):
         sys.exit("\n".join(errors))
 
 
-actual = rows(sys.argv[1])
+actual, head = rows(sys.argv[1])
 print("PHYSICAL", sys.argv[2], json.dumps(actual, separators=(",", ":")))
 if len(sys.argv) > 3:
-    compare(actual, rows(sys.argv[3]))
+    baseline, base = rows(sys.argv[3])
+    compare(actual, baseline)
+    for lang in ("ru", "en"):
+        if set(head[lang]["online_false_ids"]) - set(base[lang]["online_false_ids"]):
+            sys.exit(f"New clean online edits: {lang}")
+    mixed = head["ru"]["online_mixed_ids"]
+    unchanged = set(head["ru"]["online_unchanged_ids"])
+    for cause in base["ru"]["online_mixed_causes"]:
+        ids = {i for i, group in base["ru"]["online_mixed_ids"].items() if group == cause}
+        print("RU online cohort", cause, "total", len(ids), "exact", len(ids - mixed.keys() - unchanged),
+              "mixed", len(ids & mixed.keys()), "unchanged", len(ids & unchanged))

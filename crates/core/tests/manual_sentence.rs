@@ -341,6 +341,7 @@ fn online_revisits_only_a_completed_prefix() {
     assert_eq!(replay("of ,ele "), "ща буду ");
     assert_eq!(replay("ofc ukzye "), "щас гляну ");
     assert_eq!(replay("ща иду "), "ща иду ");
+    assert_eq!(replay("пще ше "), "got it ");
     for text in ["hello world/ ", "see https://example.com/ ", "x = b + c/ "] {
         assert_eq!(replay(text), text);
     }
