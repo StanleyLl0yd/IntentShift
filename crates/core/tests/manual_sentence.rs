@@ -392,3 +392,55 @@ fn embedded_command_name_does_not_split_a_layout_word() {
     let output = correct(&typed, &typed);
     assert!(output == sentence || output == typed);
 }
+
+fn automatic(text: &str) -> String {
+    use intentshift_core::Mode;
+    use intentshift_core::smart::{SmartInput, decide};
+
+    let decision = decide(&SmartInput {
+        fragment: text,
+        active_range: None,
+        current_layout: LayoutId::UsQwerty,
+        mode: Mode::Automatic,
+    });
+    let mut output = text.to_owned();
+    if let Action::Replace(edit) = decision.action {
+        output.replace_range(edit.range.start..edit.range.end, &edit.replacement);
+    }
+    output
+}
+
+#[test]
+fn automatic_complete_russian_phrases() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for expected in [
+        "мы купили хлеб.",
+        "я хочу домой.",
+        "Привет, ты дома?",
+        "привет.",
+    ] {
+        let typed = convert(expected, Direction::RuToEn);
+        assert_eq!(automatic(&typed), expected);
+    }
+    for text in ["Yes, I can!", "Why not?", "see https://example.com/"] {
+        assert_eq!(automatic(text), text);
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn completed_russian_phrases_are_atomic(
+        words in proptest::collection::vec(proptest::sample::select(vec![
+            "я", "мы", "это", "ёж", "хочу", "хлеб", "домой", "купили", "люблю", "ещё",
+        ]), 1..=6),
+        mark in proptest::sample::select(vec!['.', '?', '!']),
+    ) {
+        use intentshift_core::layout::{Direction, convert};
+
+        let expected = format!("{}{mark}", words.join(" "));
+        let typed = convert(&expected, Direction::RuToEn);
+        let actual = automatic(&typed);
+        proptest::prop_assert!(actual == expected || actual == typed, "{typed} -> {actual}");
+    }
+}
