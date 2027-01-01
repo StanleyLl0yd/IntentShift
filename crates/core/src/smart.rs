@@ -154,6 +154,29 @@ fn has_russian_vowel(word: &str) -> bool {
     word.contains(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
 }
 
+fn ambiguous_command(slice: &str) -> bool {
+    let Some((head, arg)) = slice.trim().split_once(' ') else {
+        return false;
+    };
+    if !(2..=3).contains(&head.len())
+        || !head.bytes().all(|b| b.is_ascii_alphabetic())
+        || !arg.ends_with('.')
+        || !arg[..arg.len() - 1].bytes().all(|b| b.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    let mapped = layout::convert(head, Direction::UsToRu).to_lowercase();
+    if dict::is_ru(&mapped) {
+        return false;
+    }
+    // A final period alone cannot disambiguate a short command and its argument.
+    let mut letters = mapped.chars();
+    let vowels = "аеёиоуыэюя";
+    let syllable = letters.next().is_some_and(|c| !vowels.contains(c))
+        && letters.next().is_some_and(|c| vowels.contains(c));
+    !syllable || !head.contains(['a', 'e', 'i', 'o', 'u', 'y']) || !inflected_pair(head, arg)
+}
+
 fn inflected_pair(left: &str, right: &str) -> bool {
     if left.len() < 2
         || !left.bytes().all(|b| b.is_ascii_lowercase())
@@ -172,9 +195,6 @@ fn inflected_pair(left: &str, right: &str) -> bool {
     }
     let verb = layout::convert(right, Direction::UsToRu);
     if let Some(bare) = right.strip_suffix('.') {
-        if left.len() <= 3 && !left.contains(['a', 'e', 'i', 'o', 'u', 'y']) {
-            return false;
-        }
         // A real sentence stop must not inflate evidence against the source word.
         let margin = ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, bare);
         if dict::is_ru(&layout::convert(bare, Direction::UsToRu))
@@ -414,6 +434,9 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     }
     let cursor = utf16_to_utf8_index(frag, input.cursor_utf16)?;
     let prefix = frag[..cursor].trim_end();
+    if ambiguous_command(prefix) {
+        return None;
+    }
     // Resolve a letter on the period key before trimming sentence punctuation.
     if prefix.ends_with('.') && supported_pair(prefix, false) {
         return trim(0, prefix.len());
@@ -508,6 +531,9 @@ struct Planner<'a> {
 
 impl<'a> Planner<'a> {
     fn run(&self, slice: &str) -> Decision {
+        if ambiguous_command(slice) {
+            return Decision::keep(ReasonCode::LowMarginAbstain, 0.0);
+        }
         let tokens = tokenize(slice, self.online);
         if tokens.is_empty() {
             if !self.spans.is_empty() {
@@ -726,7 +752,7 @@ impl<'a> Planner<'a> {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
                     let bytes = mapped.as_bytes();
-                    let nucleus = bytes.len() == 3 && b"aeiou".contains(&bytes[1]);
+                    let nucleus = context && bytes.len() == 3 && b"aeiou".contains(&bytes[1]);
                     if !dict::is_en(&mapped)
                         && !nucleus
                         && word.chars().all(char::is_lowercase)
