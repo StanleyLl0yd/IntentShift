@@ -725,8 +725,10 @@ impl<'a> Planner<'a> {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
+                    let bytes = mapped.as_bytes();
+                    let nucleus = bytes.len() == 3 && b"aeiou".contains(&bytes[1]);
                     if !dict::is_en(&mapped)
-                        && !mapped.bytes().nth(1).is_some_and(|b| b"aeiou".contains(&b))
+                        && !nucleus
                         && word.chars().all(char::is_lowercase)
                         && word
                             .matches(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
