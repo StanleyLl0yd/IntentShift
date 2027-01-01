@@ -539,12 +539,19 @@ impl<'a> Planner<'a> {
 
     fn manual_prose(&self, slice: &str, tokens: &[Token], tech: &[bool]) -> Option<Decision> {
         // A backtick can also be the Russian letter yo.
-        if slice.contains('`')
-            && (slice.matches('`').count() != 2
-                || !slice.split_whitespace().any(|w| w.starts_with('`'))
-                || !slice.split_whitespace().any(|w| w.ends_with('`')))
-        {
-            return None;
+        if let Some((before, rest)) = slice.split_once('`') {
+            let (code, after) = rest.split_once('`')?;
+            if !before.ends_with(char::is_whitespace) && !before.is_empty()
+                || !after.starts_with(char::is_whitespace) && !after.is_empty()
+                || after.contains('`')
+                || code.starts_with(char::is_whitespace)
+                || code.ends_with(char::is_whitespace)
+                || slice
+                    .split_whitespace()
+                    .any(|w| w.starts_with('`') && mapped_word(w, true))
+            {
+                return None;
+            }
         }
         let mut words = Vec::new();
         let mut offset = 0;
