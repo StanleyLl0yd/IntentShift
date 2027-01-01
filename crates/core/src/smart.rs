@@ -206,7 +206,7 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
                 end = body.len() + count;
             }
         }
-        if multi && prefix[end..] == ".." {
+        if multi && &prefix[end..] == ".." {
             return None;
         }
     }
@@ -1059,7 +1059,8 @@ fn russian_phrase(slice: &str) -> Option<String> {
     let mut evidence = 0;
     let mut strong = false;
     for quote in ['"', '\''] {
-        if slice.contains(quote) && slice.split_whitespace().any(|w| w.ends_with(quote)) {
+        let paired = slice.matches(quote).count() > 1;
+        if paired && slice.split_whitespace().any(|w| w.ends_with(quote)) {
             return None;
         }
     }

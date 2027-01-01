@@ -231,3 +231,16 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn every_letter_key_can_start_or_end_a_word() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for letter in "эжбюхъё".chars() {
+        for word in [format!("{letter}мир"), format!("мир{letter}")] {
+            let sentence = format!("это мне {word}.");
+            let typed = convert(&sentence, Direction::RuToEn);
+            assert_eq!(correct(&typed, &typed), sentence);
+        }
+    }
+}
