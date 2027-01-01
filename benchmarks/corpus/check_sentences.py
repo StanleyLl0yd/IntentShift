@@ -59,6 +59,15 @@ def rows(directory):
             len(pairs), sum(r["exact"][i] for r in pairs),
             sum(r["changed"][i] for r in pairs), len(pairs)
         ]
+    for key, size in (("commands", 144), ("yet", 2)):
+        sample = corpus[key]
+        if len(sample) != size:
+            sys.exit("Incomplete short-context sample")
+        for i, mode in enumerate(("phrase", "manual", "online")):
+            result[f"{key}/en/{mode}"] = [
+                size, sum(r["exact"][i] for r in sample) if key == "yet" else 0,
+                sum(r["changed"][i] for r in sample), size
+            ]
     causes = corpus["ru"]["online_mixed_causes"]
     if len(corpus["ru"]["online_mixed_ids"]) != sum(causes.values()):
         sys.exit("Missing mixed sentence IDs")

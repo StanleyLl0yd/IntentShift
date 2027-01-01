@@ -310,6 +310,15 @@ pub(super) fn run() -> Result<(), String> {
             pairs.push_str(&format!("ru\t{prefix} {verb}\n"));
         }
     }
+    let mut commands = String::new();
+    for command in [
+        "ls", "cp", "mv", "rm", "cd", "du", "df", "ps", "wc", "ln", "sh", "vi", "cat", "git",
+        "pwd", "sed", "awk", "ssh", "tar", "cut", "env", "man", "top", "tee",
+    ] {
+        for arg in ["ghbd.", "ghjdth.", "gjcvjnh.", "data.", "test.", "file."] {
+            commands.push_str(&format!("en\t{command} {arg}\n"));
+        }
+    }
     let mut chat_seen = HashSet::new();
     let report = json!({
         "git_sha": super::git_sha(),
@@ -320,6 +329,8 @@ pub(super) fn run() -> Result<(), String> {
         "ru": russian,
         "en": english,
         "pairs": chat(&pairs, &mut HashSet::new())?,
+        "commands": chat(&commands, &mut HashSet::new())?,
+        "yet": chat("en\tnot yet\nen\tyes yet\n", &mut HashSet::new())?,
         "chat": chat(include_str!("../../corpus/chat.tsv"), &mut chat_seen)?,
         "chat_reserve": chat(include_str!("../../corpus/chat_reserve.tsv"), &mut chat_seen)?,
         "clean": clean(include_str!("../../corpus/clean.tsv"))?,
