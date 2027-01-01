@@ -467,6 +467,8 @@ fn unfinished_russian_is_atomic() {
         "мы купили хлеб",
         "я хочу домой",
         "привет фырканье бормотун",
+        "сегодня мы купили хлеб",
+        "хочу хлеб и молоко",
     ] {
         let typed = convert(expected, Direction::RuToEn);
         let result = automatic(&typed);
