@@ -403,6 +403,10 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     }
     let cursor = utf16_to_utf8_index(frag, input.cursor_utf16)?;
     let prefix = frag[..cursor].trim_end();
+    // Resolve a letter on the period key before trimming sentence punctuation.
+    if prefix.ends_with('.') && supported_pair(prefix, false) {
+        return trim(0, prefix.len());
+    }
     let body = prefix.trim_end_matches(['.', '!', '?']);
     let mut end = body.len();
     // Prefer the longest dictionary ending (юю before ю), preserving punctuation.

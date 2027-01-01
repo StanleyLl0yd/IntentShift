@@ -552,6 +552,8 @@ fn short_pairs_with_letter_keys() {
         ("of ,ele", "ща буду"),
         ("crjhj ,ele", "скоро буду"),
         ("of ghble", "ща приду"),
+        ("ofc ghjdth.", "щас проверю"),
+        ("of gjcvjnh.", "ща посмотрю"),
         ("of value", "of value"),
         ("of ,the", "of ,the"),
     ] {
