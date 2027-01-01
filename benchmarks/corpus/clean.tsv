@@ -1,0 +1,128 @@
+en	slang	gg wp
+en	slang	thx bro lgtm
+en	slang	brb afk imo
+en	slang	smth w/o ctx
+en	slang	lol nope
+en	slang	idk tbh
+en	slang	pls ping me
+en	slang	rofl gg ez
+ru	slang	спс бро
+ru	slang	лол кек
+ru	slang	щас приду
+ru	slang	чё как
+ru	slang	го катку
+ru	slang	пж скинь
+ru	slang	сорян афк
+ru	slang	имхо норм
+en	abbr	FYI ASAP
+en	abbr	ETA TBD
+en	abbr	afaik ymmv
+en	abbr	wip pr
+en	abbr	tl dr
+en	abbr	re docs
+en	abbr	btw irl
+en	abbr	fwiw iirc
+ru	abbr	т. е.
+ru	abbr	и т. д.
+ru	abbr	г. Москва
+ru	abbr	см. рис.
+ru	abbr	руб. коп.
+ru	abbr	в т. ч.
+ru	abbr	ООО Тест
+ru	abbr	мск спб
+en	tools	vim zsh fzf rg
+en	tools	htop tmux
+en	tools	nvim jq
+en	tools	awk sed grep
+en	tools	curl wget
+en	tools	lsblk df
+en	tools	rsync ssh
+en	tools	nano emacs
+ru	tools	открой vim
+ru	tools	проверь DNS
+ru	tools	запусти bash
+ru	tools	включи VPN
+ru	tools	код в Git
+ru	tools	файл в Word
+ru	tools	браузер Firefox
+ru	tools	утилита grep
+en	shell	git status
+en	shell	ls -la
+en	shell	rg -n foo
+en	shell	cd /tmp
+en	shell	echo ok
+en	shell	du -sh .
+en	shell	npm run dev
+en	shell	pwd && whoami
+ru	shell	echo привет
+ru	shell	mkdir тест
+ru	shell	cd Документы
+ru	shell	cat отчёт.txt
+ru	shell	git add проект
+ru	shell	ls папка
+ru	shell	rg слово
+ru	shell	touch файл
+en	code	if (a > b) return;
+en	code	x = b + c
+en	code	let n = 0;
+en	code	foo(bar);
+en	code	a += 1
+en	code	fn main() {}
+en	code	print("ok")
+en	code	int x;
+ru	code	если (а > б) вернуть;
+ru	code	х = а + б
+ru	code	print("да")
+ru	code	имя = "Ира"
+ru	code	счётчик += 1
+ru	code	// комментарий
+ru	code	функция(тест)
+ru	code	цена * вес
+en	sql	SELECT * FROM t;
+en	sql	select id from users
+en	sql	WHERE a > b
+en	sql	ORDER BY id
+en	sql	JOIN t ON a=b
+en	sql	DROP TABLE tmp;
+en	sql	GROUP BY k
+en	sql	UPDATE t SET x=1
+ru	sql	SELECT имя FROM люди
+ru	sql	WHERE город = 'Тула'
+ru	sql	SELECT 'привет'
+ru	sql	ORDER BY дата
+ru	sql	FROM заказы
+ru	sql	GROUP BY имя
+ru	sql	JOIN роли ON а=б
+ru	sql	SELECT цена
+en	names	Tom Hardy
+en	names	Ada Lovelace
+en	names	John Smith
+en	names	Lin Chen
+en	names	Max Weber
+en	names	Alex Kim
+en	names	Jane Doe
+en	names	Anne Lee
+ru	names	Анна Белова
+ru	names	Иван Иванов
+ru	names	Лев Толстой
+ru	names	Алиса Ли
+ru	names	Пётр Орлов
+ru	names	Ян Ким
+ru	names	Олег Смирнов
+ru	names	Ирина Волкова
+en	translit	privet kak dela
+en	translit	spasibo bolshoe
+en	translit	ya doma
+en	translit	dobroe utro
+en	translit	kak ty
+en	translit	vse ok
+en	translit	davai potom
+en	translit	poka drug
+ru	translit	хеллоу ворлд
+ru	translit	гуд морнинг
+ru	translit	ай эм ок
+ru	translit	бай бай
+ru	translit	лав ю
+ru	translit	ноу проблем
+ru	translit	сэнк ю
+ru	translit	велкам бэк
