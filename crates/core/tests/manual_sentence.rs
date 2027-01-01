@@ -269,3 +269,33 @@ fn manual_uses_layout_evidence_for_unknown_words() {
         assert_eq!(correct(input, input), input);
     }
 }
+
+#[test]
+fn physical_commas_join_clauses_without_crossing_real_questions() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for sentence in [
+        "Привет, я сегодня работаю дома.",
+        "Привет, я дома, я работаю.",
+        "Привет, ты дома?",
+    ] {
+        let typed = convert(sentence, Direction::RuToEn);
+        let prefix = format!("Ready? {typed}");
+        let text = format!("{prefix} later");
+        assert_eq!(correct(&text, &prefix), format!("Ready? {sentence} later"));
+    }
+    for text in [
+        "Ready? Yes.",
+        "Is this code? x = y",
+        "https://example.org?q=x",
+    ] {
+        assert_eq!(correct(text, text), text);
+    }
+}
+
+#[test]
+fn ambiguous_trailing_letter_stays_atomic() {
+    let input = "ghbdtn ,s,";
+    let output = correct(input, input);
+    assert!(output == input || output == "привет быб");
+}
