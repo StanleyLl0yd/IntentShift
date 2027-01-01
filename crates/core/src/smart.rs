@@ -371,6 +371,13 @@ impl<'a> Planner<'a> {
             }
         }
 
+        if self.manual
+            && has_protected_or_tech
+            && let Some(decision) = self.manual_prose(slice, &tokens, &tech_mask)
+        {
+            return decision;
+        }
+
         if self.online
             && !self.tentative_last
             && self.mode != Mode::Cautious
@@ -528,6 +535,64 @@ impl<'a> Planner<'a> {
                 .unwrap_or(ReasonCode::LowMarginAbstain)
         };
         Decision::keep(reason, 0.0)
+    }
+
+    fn manual_prose(&self, slice: &str, tokens: &[Token], tech: &[bool]) -> Option<Decision> {
+        let mut words = Vec::new();
+        let mut offset = 0;
+        for piece in slice.split_inclusive(char::is_whitespace) {
+            let word = piece.trim_end();
+            let start = offset;
+            offset += piece.len();
+            if word.is_empty() {
+                continue;
+            }
+            let end = start + word.len();
+            let range = Range {
+                start: self.base + start,
+                end: self.base + end,
+            };
+            let first = tokens.partition_point(|t| t.end <= start);
+            let last = tokens.partition_point(|t| t.start < end);
+            if !protect::overlaps_protected(range, self.spans)
+                && !tech[first..last].contains(&true)
+                && !dict::is_tech(&word.to_lowercase())
+            {
+                words.push((start, end, word));
+            }
+        }
+        let start = words.first()?.0;
+        let end = words.last()?.1;
+        let prose = words.iter().map(|w| w.2).collect::<Vec<_>>().join(" ");
+        let (converted, layout) = if prose.is_ascii() {
+            (russian_phrase(&prose)?, LayoutId::RuJcuken)
+        } else {
+            (english_phrase(&prose)?, LayoutId::UsQwerty)
+        };
+
+        // Copy every intervening byte directly from the original text.
+        let mut output = String::new();
+        let mut cursor = start;
+        let mut mapped = converted.split_whitespace();
+        for (from, to, _) in words {
+            output.push_str(&slice[cursor..from]);
+            output.push_str(mapped.next()?);
+            cursor = to;
+        }
+        if mapped.next().is_some() {
+            return None;
+        }
+        Some(Decision::replace(
+            Range {
+                start: self.base + start,
+                end: self.base + end,
+            },
+            slice[start..end].to_owned(),
+            output,
+            NextLayout::Switch(layout),
+            0.8,
+            ReasonCode::ManualSmartSelection,
+        ))
     }
 
     fn finish_manual(
