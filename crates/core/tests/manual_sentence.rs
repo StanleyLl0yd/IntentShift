@@ -299,3 +299,35 @@ fn ambiguous_trailing_letter_stays_atomic() {
     let output = correct(input, input);
     assert!(output == input || output == "привет быб");
 }
+
+#[test]
+fn online_revisits_only_a_completed_prefix() {
+    use intentshift_core::Mode;
+    use intentshift_core::smart::decide_online_prefix;
+
+    let replay = |text: &str| {
+        let mut prefix = String::new();
+        let mut layout = LayoutId::UsQwerty;
+        for chunk in text.split_inclusive(char::is_whitespace) {
+            prefix.push_str(chunk);
+            let d = decide_online_prefix(&prefix, layout, Mode::Automatic);
+            if let intentshift_core::NextLayout::Switch(next) = d.next_layout {
+                layout = next;
+            }
+            if let Action::Replace(edit) = d.action {
+                assert_eq!(
+                    edit.range.slice(&prefix),
+                    Some(edit.expected_original.as_str())
+                );
+                prefix.replace_range(edit.range.start..edit.range.end, &edit.replacement);
+            }
+        }
+        prefix
+    };
+    assert_eq!(replay("ghbdtn vbh/ "), "привет мир. ");
+    assert_eq!(replay("z [jxe ljvjq/ "), "я хочу домой. ");
+    assert_eq!(replay("ghbdtn? ns ljvf& "), "привет, ты дома? ");
+    for text in ["hello world/ ", "see https://example.com/ ", "x = b + c/ "] {
+        assert_eq!(replay(text), text);
+    }
+}
