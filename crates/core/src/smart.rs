@@ -583,6 +583,41 @@ impl<'a> Planner<'a> {
             );
         }
 
+        // Do not publish a partial edit of a single unfinished wrong-layout phrase.
+        if !self.manual
+            && !self.online
+            && self.mode == Mode::Automatic
+            && !has_protected_or_tech
+            && script_of(slice) == Script::Latin
+            && slice.split_whitespace().nth(1).is_some()
+            && proposals.iter().any(|p| p.convert.is_some())
+            && proposals.iter().any(|p| p.convert.is_none())
+            && !slice.contains([':', '/', '\\', '=', '(', ')'])
+        {
+            let range = Range {
+                start: self.base,
+                end: self.base + slice.len(),
+            };
+            if !protect::overlaps_protected(range, self.spans)
+                && let Some(replacement) = russian_phrase(slice.trim())
+            {
+                let left = slice.len() - slice.trim_start().len();
+                let right = slice.trim_end().len();
+                return Decision::replace(
+                    Range {
+                        start: self.base + left,
+                        end: self.base + right,
+                    },
+                    slice[left..right].to_owned(),
+                    replacement,
+                    NextLayout::Switch(LayoutId::RuJcuken),
+                    0.8,
+                    ReasonCode::NeighborContextSupport,
+                );
+            }
+            return Decision::keep(ReasonCode::LowMarginAbstain, 0.0);
+        }
+
         // Single replacement spanning the first..last converted token; non-converted
         // tokens (valid words, protected/tech terms) inside that span are preserved.
         let converting: Vec<usize> = proposals

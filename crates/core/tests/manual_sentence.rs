@@ -458,3 +458,18 @@ fn weak_neighbors_do_not_confirm_each_other() {
         assert_eq!(automatic(text), text);
     }
 }
+
+#[test]
+fn unfinished_russian_is_atomic() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for expected in [
+        "мы купили хлеб",
+        "я хочу домой",
+        "привет фырканье бормотун",
+    ] {
+        let typed = convert(expected, Direction::RuToEn);
+        let result = automatic(&typed);
+        assert!(result == expected || result == typed, "{typed} -> {result}");
+    }
+}
