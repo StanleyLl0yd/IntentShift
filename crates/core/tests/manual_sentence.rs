@@ -511,7 +511,8 @@ fn online_letter_and_comma_boundaries() {
     use intentshift_core::layout::{Direction, convert};
     use intentshift_core::smart::decide_online_prefix;
 
-    for expected in ["я знаю ответ.", "Я люблю тебя.", "Привет, я дома."] {
+    for expected in ["я знаю ответ.", "Я люблю тебя.", "Привет, я дома."]
+    {
         let typed = convert(expected, Direction::RuToEn);
         let text = format!("Ready? {typed} ");
         let decision = decide_online_prefix(&text, LayoutId::UsQwerty, Mode::Automatic);

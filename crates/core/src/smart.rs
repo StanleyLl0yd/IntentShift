@@ -205,10 +205,11 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
                 let key = layout::convert(left, Direction::UsToRu).to_lowercase();
                 return !dict::is_ru(&format!("{key}ю"));
             }
-            !physical_comma(line, i)
-                && !line[i + 1..].trim_start().starts_with(|c: char| {
-                    c.is_ascii_lowercase() || matches!(c, 'а'..='я' | 'ё')
-                })
+            let continuation = left.bytes().all(|b| b.is_ascii_lowercase())
+                && line[i + 1..]
+                    .trim_start()
+                    .starts_with(|c: char| matches!(c, 'а'..='я' | 'ё'));
+            !continuation && !physical_comma(line, i)
         })
         .map_or(0, |(i, _)| i + 1);
     let line = line[start..].trim_start();
