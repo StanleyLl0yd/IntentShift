@@ -556,11 +556,14 @@ impl<'a> Planner<'a> {
                         && c.reason != ReasonCode::NgramContextAgreement
                 })
             });
+            let abbreviations = slice
+                .split_whitespace()
+                .all(|w| w.len() <= 3 && w.bytes().all(|b| b.is_ascii_alphabetic()));
             let context = tokens.iter().any(|t| {
                 let key = slice[t.start..t.end].to_lowercase();
                 match t.script {
                     Script::Latin => {
-                        let conflict = dict::is_en(&key) && key.len() <= 3;
+                        let conflict = abbreviations && dict::is_en(&key);
                         !conflict && dict::is_ru(&layout::convert(&key, Direction::UsToRu))
                     }
                     Script::Cyrillic => dict::is_en(&layout::convert(&key, Direction::RuToEn)),
