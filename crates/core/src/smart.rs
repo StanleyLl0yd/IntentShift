@@ -470,7 +470,9 @@ impl<'a> Planner<'a> {
                     let word = &slice[token.start..token.end];
                     if let Some(info) = proposal.convert
                         && (info.reason == ReasonCode::NgramContextAgreement
-                            || (word.chars().count() < 4 && !self.online))
+                            || (matches!(info.gate, Gate::ShortSupport)
+                                && word.chars().count() < 4
+                                && !self.online))
                     {
                         *proposal = Proposal::keep(ReasonCode::LowMarginAbstain);
                     }
