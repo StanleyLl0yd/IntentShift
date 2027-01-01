@@ -444,3 +444,17 @@ proptest::proptest! {
         proptest::prop_assert!(actual == expected || actual == typed, "{typed} -> {actual}");
     }
 }
+
+#[test]
+fn weak_neighbors_do_not_confirm_each_other() {
+    for text in [
+        "gg wp",
+        "thx bro lgtm",
+        "brb afk imo",
+        "vim zsh fzf rg",
+        "if (a > b) return;",
+        "smth w/o ctx",
+    ] {
+        assert_eq!(automatic(text), text);
+    }
+}

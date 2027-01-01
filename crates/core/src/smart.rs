@@ -457,6 +457,27 @@ impl<'a> Planner<'a> {
             }
         }
 
+        // Tentative short tokens cannot corroborate one another without lexical evidence.
+        if !self.manual && n > 1 {
+            let anchored = proposals.iter().any(|p| {
+                p.convert.is_some_and(|c| {
+                    matches!(c.gate, Gate::Immediate)
+                        && c.reason != ReasonCode::NgramContextAgreement
+                })
+            });
+            if !anchored {
+                for (token, proposal) in tokens.iter().zip(&mut proposals) {
+                    let word = &slice[token.start..token.end];
+                    if let Some(info) = proposal.convert
+                        && (info.reason == ReasonCode::NgramContextAgreement
+                            || (word.chars().count() < 4 && !self.online))
+                    {
+                        *proposal = Proposal::keep(ReasonCode::LowMarginAbstain);
+                    }
+                }
+            }
+        }
+
         self.resolve_gates(slice, &tokens, &mut proposals, &protected_mask, &tech_mask);
 
         if self.online {
