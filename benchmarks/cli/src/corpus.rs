@@ -140,6 +140,7 @@ fn measure(
     direction: Direction,
 ) -> Result<Value, String> {
     let mut counts: [Counts; 3] = Default::default();
+    let mut mixed_ids = BTreeMap::new();
     let mut mixed_causes = BTreeMap::<&str, usize>::new();
     let mut terminal_misses = 0;
     let mut only_punctuation = 0;
@@ -168,6 +169,7 @@ fn measure(
             } else {
                 "no_phrase_support"
             };
+            mixed_ids.insert(id, cause);
             *mixed_causes.entry(cause).or_default() += 1;
         }
         terminal_misses += usize::from(
@@ -199,6 +201,7 @@ fn measure(
     let [phrase, manual, online] = counts;
     Ok(json!({
         "sentences": ids.len(),
+        "online_mixed_ids": mixed_ids,
         "online_mixed_causes": mixed_causes,
         "online_terminal_misses": terminal_misses,
         "online_only_punctuation": only_punctuation,
@@ -280,6 +283,23 @@ pub(super) fn run() -> Result<(), String> {
             "word": word, "input": input, "phrase": phrase, "manual": manual, "online": online,
         }));
     }
+    let mut pairs = String::new();
+    for prefix in ["щас", "ща"] {
+        for verb in [
+            "гляну",
+            "приду",
+            "буду",
+            "иду",
+            "проверю",
+            "отвечу",
+            "напишу",
+            "посмотрю",
+            "вернусь",
+            "скажу",
+        ] {
+            pairs.push_str(&format!("ru\t{prefix} {verb}\n"));
+        }
+    }
     let mut chat_seen = HashSet::new();
     let report = json!({
         "git_sha": super::git_sha(),
@@ -289,6 +309,7 @@ pub(super) fn run() -> Result<(), String> {
         "arch": std::env::consts::ARCH,
         "ru": russian,
         "en": english,
+        "pairs": chat(&pairs, &mut HashSet::new())?,
         "chat": chat(include_str!("../../corpus/chat.tsv"), &mut chat_seen)?,
         "chat_reserve": chat(include_str!("../../corpus/chat_reserve.tsv"), &mut chat_seen)?,
         "clean": clean(include_str!("../../corpus/clean.tsv"))?,

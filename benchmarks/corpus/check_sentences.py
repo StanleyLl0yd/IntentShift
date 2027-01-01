@@ -51,6 +51,15 @@ def rows(directory):
                     size, sum(r["exact"][i] for r in sample),
                     sum(r["changed"][i] for r in sample), size
                 ]
+    pairs = corpus["pairs"]
+    if len(pairs) != 20:
+        sys.exit("Incomplete pairs")
+    for i, mode in enumerate(("phrase", "manual", "online")):
+        result[f"pairs/ru/{mode}"] = [
+            len(pairs), sum(r["exact"][i] for r in pairs),
+            sum(r["changed"][i] for r in pairs), len(pairs)
+        ]
+        print("Pair hits", sys.argv[2], mode, [j for j, r in enumerate(pairs) if r["exact"][i]])
     causes = corpus["ru"]["online_mixed_causes"]
     if sum(causes.values()) != result["speech/ru/online"][3]:
         sys.exit("Incomplete RU online classification")
