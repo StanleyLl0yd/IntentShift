@@ -229,6 +229,16 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
+    // Do not repair just the tail of a likely wrong-layout clause.
+    if body[..boundary].ends_with('?')
+        && body.ends_with('/')
+        && let Some(left) = body[..boundary - 1].split_whitespace().next_back()
+        && left.is_ascii()
+        && !dict::is_en(&left.to_ascii_lowercase())
+        && dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
+    {
+        return None;
+    }
     if body[..boundary].ends_with('.') {
         let mut previous = body[..boundary - 1].split_whitespace().rev();
         let before = previous.next()?;
