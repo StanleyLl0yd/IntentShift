@@ -187,6 +187,9 @@ fn measure(
             only_punctuation += 1;
         }
         let clean = evaluate(text, target)?;
+        if target == LayoutId::UsQwerty && online != text {
+            eprintln!("EN miss {id}: {online}");
+        }
         if online == &wrong {
             unchanged_ids.push(id);
         }

@@ -159,6 +159,7 @@ fn inflected_pair(left: &str, right: &str) -> bool {
         || !left.bytes().all(|b| b.is_ascii_lowercase())
         || (dict::is_en(left) && left.len() != 2)
         || right.len() < 4
+        || right.matches([',', '.', ';']).count() > 1
         || !right
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b",.;".contains(&b))
@@ -710,8 +711,8 @@ impl<'a> Planner<'a> {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
                     if !dict::is_en(&mapped)
+                        && word.chars().all(char::is_lowercase)
                         && word
-                            .to_lowercase()
                             .matches(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
                             .count()
                             > 1
