@@ -35,7 +35,7 @@ def rows(directory):
     for split in ("clean", "reserve"):
         for lang in ("ru", "en"):
             sample = [r for r in corpus[split].values() if r["lang"] == lang]
-            if len(sample) != ({"ru": 65, "en": 66} if split == "clean" else {"ru": 24, "en": 23})[lang]:
+            if len(sample) != (66 if split == "clean" else {"ru": 24, "en": 23}[lang]):
                 sys.exit("Incomplete controls")
             for i, mode in enumerate(("phrase", "manual", "online")):
                 result[f"keep/{split}/{lang}/{mode}"] = [
