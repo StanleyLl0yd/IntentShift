@@ -312,8 +312,8 @@ pub(super) fn run() -> Result<(), String> {
     }
     let mut commands = String::new();
     for command in [
-        "ls", "cp", "mv", "rm", "cd", "du", "df", "ps", "wc", "ln", "sh", "vi", "cat", "git", "pwd",
-        "sed", "awk", "ssh", "tar", "cut", "env", "man", "top", "tee",
+        "ls", "cp", "mv", "rm", "cd", "du", "df", "ps", "wc", "ln", "sh", "vi", "cat", "git",
+        "pwd", "sed", "awk", "ssh", "tar", "cut", "env", "man", "top", "tee",
     ] {
         for arg in ["ghbd.", "ghjdth.", "gjcvjnh.", "data.", "test.", "file."] {
             commands.push_str(&format!("en\t{command} {arg}\n"));
