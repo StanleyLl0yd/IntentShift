@@ -140,6 +140,8 @@ fn measure(
     direction: Direction,
 ) -> Result<Value, String> {
     let mut counts: [Counts; 3] = Default::default();
+    let mut terminal_misses = 0;
+    let mut only_punctuation = 0;
     let mut ids = HashSet::new();
     let mut sentences = HashSet::new();
     for row in data.lines() {
@@ -149,6 +151,19 @@ fn measure(
         }
         let wrong = distort(text, direction);
         let results = evaluate(&wrong, typed)?;
+        let online = &results[2];
+        terminal_misses += usize::from(
+            text.ends_with(['.', '?', '!'])
+                && online.chars().next_back() != text.chars().next_back(),
+        );
+        if online != text
+            && text
+                .chars()
+                .zip(online.chars())
+                .all(|(a, b)| !a.is_alphabetic() || a == b)
+        {
+            only_punctuation += 1;
+        }
         let clean = evaluate(text, target)?;
         for (i, counter) in counts.iter_mut().enumerate() {
             counter.score(text, &wrong, &results[i], &clean[i])?;
@@ -166,6 +181,8 @@ fn measure(
     let [phrase, manual, online] = counts;
     Ok(json!({
         "sentences": ids.len(),
+        "online_terminal_misses": terminal_misses,
+        "online_only_punctuation": only_punctuation,
         "phrase": phrase.report(&vocabulary),
         "manual": manual.report(&vocabulary),
         "online": online.report(&vocabulary),
