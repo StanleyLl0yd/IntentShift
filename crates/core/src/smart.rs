@@ -170,6 +170,11 @@ fn inflected_pair(left: &str, right: &str) -> bool {
     if stem.len() < 3 || dict::is_en(stem) || dict::is_tech(stem) {
         return false;
     }
+    if let Some(bare) = right.strip_suffix('.')
+        && dict::is_ru(&layout::convert(bare, Direction::UsToRu))
+    {
+        return false;
+    }
     let verb = layout::convert(right, Direction::UsToRu);
     if !(verb.ends_with(['у', 'ю']) || verb.ends_with("усь") || verb.ends_with("юсь"))
         || !ngrams::unseen_english_pair(right)
@@ -186,8 +191,7 @@ fn inflected_pair(left: &str, right: &str) -> bool {
 }
 
 fn supported_pair(slice: &str, online: bool) -> bool {
-    let mut words = slice.split_whitespace();
-    let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
+    let Some((left, right)) = slice.trim().split_once(' ') else {
         return false;
     };
     if online && right.starts_with(',') && script_of(left) == Script::Cyrillic {
