@@ -465,7 +465,17 @@ impl<'a> Planner<'a> {
                         && c.reason != ReasonCode::NgramContextAgreement
                 })
             });
-            if !anchored {
+            let context = tokens.iter().any(|t| {
+                let key = slice[t.start..t.end].to_lowercase();
+                match t.script {
+                    Script::Latin => dict::is_ru(&layout::convert(&key, Direction::UsToRu)),
+                    Script::Cyrillic => dict::is_en(&layout::convert(&key, Direction::RuToEn)),
+                    _ => false,
+                }
+            });
+            let mixed = self.online && script_of(slice) == Script::Other;
+            let syntax = slice.contains(['=', '(', ')', '/']);
+            if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];
                     if let Some(info) = proposal.convert
