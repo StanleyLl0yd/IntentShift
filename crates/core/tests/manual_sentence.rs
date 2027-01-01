@@ -547,7 +547,8 @@ fn online_letter_and_comma_boundaries() {
 
 #[test]
 fn short_pairs_with_letter_keys() {
-    for (typed, expected) in [("vyt vyt.", "мне мне."), ("jy cltkfk.", "он сделал.")] {
+    for (typed, expected) in [("vyt vyt.", "мне мне."), ("jy cltkfk.", "он сделал.")]
+    {
         let period = correct(typed, typed);
         assert!(period == typed || period == expected);
     }
