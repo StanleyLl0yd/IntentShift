@@ -41,7 +41,7 @@ def rows(directory):
                 result[f"keep/{split}/{lang}/{mode}"] = [
                     sum(row["changed"][i] for row in sample)
                 ]
-    for split, size in (("chat", 40),):
+    for split, size in (("chat", 40), ("chat_reserve", 12)):
         for lang in ("ru", "en"):
             sample = [r for r in corpus[split] if r["lang"] == lang]
             if len(sample) != size:
@@ -51,6 +51,10 @@ def rows(directory):
                     size, sum(r["exact"][i] for r in sample),
                     sum(r["changed"][i] for r in sample), size
                 ]
+    causes = corpus["ru"]["online_mixed_causes"]
+    if sum(causes.values()) != result["speech/ru/online"][3]:
+        sys.exit("Incomplete RU online classification")
+    print("RU online mixed", sys.argv[2], causes)
     return result
 
 

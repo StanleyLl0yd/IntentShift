@@ -208,9 +208,8 @@ fn measure(
     }))
 }
 
-fn chat(data: &str) -> Result<Value, String> {
+fn chat<'a>(data: &'a str, seen: &mut HashSet<&'a str>) -> Result<Value, String> {
     let mut rows = Vec::new();
-    let mut seen = HashSet::new();
     for row in data.lines() {
         let (lang, text) = row.split_once('\t').ok_or("invalid chat row")?;
         if !seen.insert(text) || text.split_whitespace().count() < 2 {
@@ -281,6 +280,7 @@ pub(super) fn run() -> Result<(), String> {
             "word": word, "input": input, "phrase": phrase, "manual": manual, "online": online,
         }));
     }
+    let mut chat_seen = HashSet::new();
     let report = json!({
         "git_sha": super::git_sha(),
         "data": super::DATA_VERSION,
@@ -289,7 +289,8 @@ pub(super) fn run() -> Result<(), String> {
         "arch": std::env::consts::ARCH,
         "ru": russian,
         "en": english,
-        "chat": chat(include_str!("../../corpus/chat.tsv"))?,
+        "chat": chat(include_str!("../../corpus/chat.tsv"), &mut chat_seen)?,
+        "chat_reserve": chat(include_str!("../../corpus/chat_reserve.tsv"), &mut chat_seen)?,
         "clean": clean(include_str!("../../corpus/clean.tsv"))?,
         "reserve": clean(include_str!("../../corpus/reserve.tsv"))?,
         "probes_excluded": probes,
