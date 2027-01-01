@@ -187,7 +187,8 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     }
     let tail = &line[..line.len() - 1];
     let known = dict::is_ru(&layout::convert(last, Direction::UsToRu).to_lowercase());
-    if !known && !tail.split_whitespace().any(ambiguous_word) {
+    let support = tail.split_whitespace().filter(|w| dict::is_ru(w)).count();
+    if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
         return None;
     }
     let replacement = russian_phrase(&keys)?;
@@ -407,6 +408,44 @@ impl<'a> Planner<'a> {
             return decision;
         }
 
+        if !self.manual
+            && !self.tentative_last
+            && self.mode == Mode::Automatic
+            && !has_protected_or_tech
+            && slice.trim_end().ends_with(['ю', ','])
+            && slice.len() <= 512
+            && !slice.contains(['\n', '\r', '.', '!', '?'])
+        {
+            let body = slice.trim_end();
+            let keys: String = body
+                .chars()
+                .map(|c| {
+                    if self.online && c.is_ascii_alphabetic() {
+                        layout::map_char(c, Direction::UsToRu).unwrap_or(c)
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            let range = Range {
+                start: self.base,
+                end: self.base + body.len(),
+            };
+            if body.chars().any(|c| matches!(c, 'а'..='я' | 'А'..='Я'))
+                && !protect::overlaps_protected(range, self.spans)
+                && let Some(output) = english_phrase(&keys)
+            {
+                return Decision::replace(
+                    range,
+                    body.to_owned(),
+                    output,
+                    NextLayout::Switch(LayoutId::UsQwerty),
+                    0.8,
+                    ReasonCode::NeighborContextSupport,
+                );
+            }
+        }
+
         if self.online
             && !self.tentative_last
             && self.mode != Mode::Cautious
@@ -473,7 +512,7 @@ impl<'a> Planner<'a> {
                     _ => false,
                 }
             });
-            let mixed = self.online && script_of(slice) == Script::Other;
+            let mixed = self.online && n > 2 && script_of(slice) == Script::Other;
             let syntax = slice.contains(['=', '(', ')', '/']);
             if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
