@@ -164,6 +164,15 @@ fn measure(
         {
             only_punctuation += 1;
         }
+        if target == LayoutId::RuJcuken && results[1] != text && results[1] != wrong {
+            let kept: Vec<_> = wrong
+                .split_whitespace()
+                .zip(results[1].split_whitespace())
+                .enumerate()
+                .filter_map(|(i, (a, b))| (a == b).then_some(i))
+                .collect();
+            eprintln!("MIXED {id} {kept:?}");
+        }
         let clean = evaluate(text, target)?;
         for (i, counter) in counts.iter_mut().enumerate() {
             counter.score(text, &wrong, &results[i], &clean[i])?;
