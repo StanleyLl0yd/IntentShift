@@ -325,6 +325,13 @@ fn online_revisits_only_a_completed_prefix() {
         prefix
     };
     assert_eq!(replay("ghbdtn vbh/ "), "привет мир. ");
+    let text = "Ты дома? привет vbh/ ";
+    let decision = decide_online_prefix(text, LayoutId::RuJcuken, Mode::Automatic);
+    let Action::Replace(edit) = decision.action else {
+        panic!("missing completed prefix edit");
+    };
+    assert_eq!(edit.range.slice(text), Some("привет vbh/"));
+    assert_eq!(edit.replacement, "привет мир.");
     assert_eq!(replay("z [jxe ljvjq/ "), "я хочу домой. ");
     assert_eq!(replay("ghbdtn? ns ljvf& "), "привет, ты дома? ");
     for text in ["hello world/ ", "see https://example.com/ ", "x = b + c/ "] {

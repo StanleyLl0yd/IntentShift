@@ -134,6 +134,10 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
     }
     let tentative_last = !prefix.chars().last().is_some_and(|c| c.is_whitespace());
+    let line = prefix.rsplit(['\n', '\r']).next().unwrap_or_default();
+    if line.split_whitespace().any(|word| word == "=") {
+        return Decision::keep(ReasonCode::ProtectedFragment, 0.0);
+    }
     let spans = protect::detect_protected(prefix);
     let planner = Planner {
         base: 0,
@@ -155,6 +159,12 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     if line.len() > 512 || line.contains(". ") || line.contains("/ ") {
         return None;
     }
+    let start = line
+        .match_indices('?')
+        .rev()
+        .find(|&(i, _)| !physical_comma(line, i))
+        .map_or(0, |(i, _)| i + 1);
+    let line = line[start..].trim_start();
     let range = Range {
         start: end.len() - line.len(),
         end: end.len(),
