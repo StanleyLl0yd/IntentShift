@@ -150,6 +150,33 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
     planner.run(prefix)
 }
 
+fn supported_pair(slice: &str) -> bool {
+    let mut words = slice.split_whitespace();
+    let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
+        return false;
+    };
+    let mut strong = false;
+    for word in [left, right] {
+        if word.len() < 2 || !word.bytes().all(|b| b.is_ascii_lowercase()) || dict::is_en(word) {
+            return false;
+        }
+        let target = layout::convert(word, Direction::UsToRu);
+        if !target.contains(['а', 'е', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я']) {
+            return false;
+        }
+        if word.len() >= 5
+            && word
+                .split(['a', 'e', 'i', 'o', 'u', 'y'])
+                .any(|s| s.len() >= 4)
+            && ngrams::score(Language::Ru, &target) - ngrams::score(Language::En, word)
+                >= NGRAM_MARGIN_AUTO
+        {
+            strong = true;
+        }
+    }
+    strong
+}
+
 fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> {
     let end = prefix.trim_end();
     if !end.ends_with(['/', '&']) {
@@ -453,6 +480,27 @@ impl<'a> Planner<'a> {
             && let Some(decision) = completed_russian(slice, self.spans)
         {
             return decision;
+        }
+
+        if self.mode == Mode::Automatic
+            && !self.tentative_last
+            && !has_protected_or_tech
+            && supported_pair(slice)
+        {
+            let range = Range {
+                start: self.base,
+                end: self.base + slice.len(),
+            };
+            if !protect::overlaps_protected(range, self.spans) {
+                return Decision::replace(
+                    range,
+                    slice.to_owned(),
+                    layout::convert(slice, Direction::UsToRu),
+                    NextLayout::Switch(LayoutId::RuJcuken),
+                    0.8,
+                    ReasonCode::NgramContextAgreement,
+                );
+            }
         }
 
         if self.manual

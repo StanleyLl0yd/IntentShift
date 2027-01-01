@@ -475,3 +475,9 @@ fn unfinished_russian_is_atomic() {
         assert!(result == expected || result == typed, "{typed} -> {result}");
     }
 }
+
+#[test]
+fn short_chat_with_strong_ngram_evidence() {
+    assert_eq!(automatic("ofc ghble"), "щас приду");
+    assert_eq!(correct("ofc ghble", "ofc ghble"), "щас приду");
+}
