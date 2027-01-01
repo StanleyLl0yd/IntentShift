@@ -569,12 +569,12 @@ impl<'a> Planner<'a> {
             };
             let first = tokens.partition_point(|t| t.end <= start);
             let last = tokens.partition_point(|t| t.start < end);
-            if !protect::overlaps_protected(range, self.spans)
-                && !tech[first..last].contains(&true)
-                && !dict::is_tech(&word.to_lowercase())
-            {
+            let protected = protect::overlaps_protected(range, self.spans);
+            let technical = tech[first..last].contains(&true);
+            let term = dict::is_tech(&word.to_lowercase());
+            if !protected && !technical && !term {
                 words.push((start, end, word));
-            } else if word.is_ascii() && !dict::is_tech(&word.to_lowercase()) {
+            } else if word.is_ascii() && !term {
                 // An acronym or an inferred filename can itself be wrong-layout prose.
                 let key = word.trim_end_matches(['/', '&', '?']);
                 let inferred_file = key.rsplit_once('.').is_some_and(|(stem, ext)| {
@@ -583,8 +583,7 @@ impl<'a> Planner<'a> {
                         && !protect::COMMON_FILE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
                 });
                 if inferred_file
-                    || (tech[first..last].contains(&true)
-                        && key.chars().any(|c| LETTER_KEYS.contains(c)))
+                    || (!protected && technical && key.chars().any(|c| LETTER_KEYS.contains(c)))
                     || key.bytes().all(|b| b.is_ascii_uppercase())
                     || dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase())
                 {
