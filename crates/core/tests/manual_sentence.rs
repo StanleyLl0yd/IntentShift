@@ -382,3 +382,13 @@ fn protected_bytes_survive_manual_conversion() {
         }
     }
 }
+
+#[test]
+fn embedded_command_name_does_not_split_a_layout_word() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let sentence = "Что важнее: хлеб или вода?";
+    let typed = convert(sentence, Direction::RuToEn);
+    let output = correct(&typed, &typed);
+    assert!(output == sentence || output == typed);
+}

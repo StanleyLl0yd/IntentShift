@@ -583,7 +583,7 @@ impl<'a> Planner<'a> {
                         && !protect::COMMON_FILE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
                 });
                 if inferred_file
-                    || (tech[first..last].contains(&true) && ambiguous_word(key))
+                    || (tech[first..last].contains(&true) && key.contains(LETTER_KEYS))
                     || key.bytes().all(|b| b.is_ascii_uppercase())
                     || dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase())
                 {
