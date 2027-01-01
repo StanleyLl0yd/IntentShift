@@ -12,7 +12,7 @@ import sys
 
 work = Path(sys.argv[1])
 root = Path.cwd()
-base = "a2d764ff8aae8c6bfde9e96c7d715f29a3c58763"
+base = "ada01a11b088b5d07c2f2e9ce5c6c608d189b7bd"
 tree = work / "engine"
 tree.mkdir()
 corpus = root / "benchmarks/corpus"
@@ -75,6 +75,10 @@ for lang in groups:
 for n, form in enumerate(["short","original"],1):
     p = work / (form+".tsv")
     p.write_text("".join(f"{r[0]}\t{r[n]}\n" for r in rows))
+    pins = {"short":"beef6d9d41cda2ce6938f5489583a8c40b5063a49cfe66f3dd18f47864f4c149",
+            "original":"6c9653d04c35e7c812737fec4d67218f05f178698d991149c2050fbefd0a8354"}
+    if digest(p) != pins[form]:
+        raise ValueError("Frozen cohort changed")
     print("SAMPLE", form, digest(p), len(rows), flush=True)
 
 def build(label, sha, large, drop=""):
@@ -94,6 +98,8 @@ def build(label, sha, large, drop=""):
         "chat": chat(''').replace('"lang": lang, "exact": answers.map', '''"still": answers.each_ref().map(|s| s == &wrong),
             "lang": lang, "exact": answers.map''')
     bench.write_text(src)
+    for path in (tree/"dictionaries").glob("*_common.txt"):
+        path.touch()
     smart = tree/"crates/core/src/smart.rs"
     code = smart.read_text()
     if drop:
@@ -101,6 +107,8 @@ def build(label, sha, large, drop=""):
         start = code.index("{",start)+1
         end = code.index("\n}",start)
         smart.write_text(code[:start] + ("\n    None" if drop=="completed_russian" else "\n    false") + code[end:])
+    smart.touch()
+    (tree/"benchmarks/cli/src/main.rs").touch()
     run(["cargo","build","--release","--locked","-p","intentshift-bench"],cwd=tree,
         env=dict(os.environ,GIT_SHA=sha))
     binary = work/label
@@ -126,6 +134,10 @@ def summary(name,r):
                 sample = [x for x in r[field] if x["lang"]==lang]
                 if sample:
                     print("GROUP",name,lang,mode,field,len(sample),*[sum(x[k][n] for x in sample) for k in ["exact","still","changed"]])
+            for field in ["commands", "yet"]:
+                if lang == "en":
+                    sample = r[field]
+                    print("GROUP",name,lang,mode,field,len(sample),*[sum(x[k][n] for x in sample) for k in ["exact","still","changed"]])
             for field in ["clean","reserve"]:
                 print("CLEAN",name,lang,mode,field,sum(x["changed"][n] for x in r[field].values() if x["lang"]==lang))
             if name in ("M0","large"):
@@ -136,6 +148,23 @@ def summary(name,r):
 
 binaries = {name:build(name,base,name=="large") for name in ["M0","large"]}
 memory = collections.defaultdict(list)
+# Freeze the synthetic generator on M0 without polluting the size and RSS comparison.
+cli = tree / "benchmarks/cli/src/main.rs"
+for lang in ["ru","en"]:
+    filename = lang+"_common.txt"
+    shutil.copyfile(root/"dictionaries"/filename,tree/"dictionaries"/("fixed_"+filename))
+    cli.write_text(cli.read_text().replace("/"+filename,"/fixed_"+filename))
+run(["cargo","build","--release","--locked","-p","intentshift-bench"],cwd=tree)
+for name,binary in [("M0",binaries["M0"]),("large",tree/"target/release/intentshift-bench")]:
+    path = work / (name+".json")
+    proc = subprocess.run([binary, "--seed","42","--samples","4000","--json",path],
+                          cwd=work,capture_output=True)
+    if path.exists():
+        metrics = json.loads(path.read_text())
+        for interface in metrics["interfaces"]:
+            print("SYNTH",name,interface["interface"],json.dumps(interface["words"],separators=(",",":")))
+    else:
+        print("SYNTH_MISSING",name,proc.returncode)
 for i in range(6):
     for name in list(binaries)[::1 if i%2==0 else -1]:
         peak, report = measure(binaries[name])
@@ -144,6 +173,7 @@ for i in range(6):
         memory[name].append(peak)
 for name, binary in binaries.items():
     print("RESOURCE",name,binary.stat().st_size,memory[name],statistics.median(memory[name]),flush=True)
+summary("M0_no_inflection",measure(build("M0_no_inflection",base,False,"inflected_pair"))[1])
 for drop in ["inflected_pair","supported_pair","completed_russian"]:
     binary = build(drop,base,True,drop)
     summary(drop,measure(binary)[1])

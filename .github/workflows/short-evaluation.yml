@@ -2,6 +2,7 @@ name: Isolated layout evaluation
 on:
   push:
     branches: [experiment/short-cc0-wordfreq-current]
+    paths: ['benchmarks/wordfreq/current.py']
 permissions:
   contents: read
 jobs:
