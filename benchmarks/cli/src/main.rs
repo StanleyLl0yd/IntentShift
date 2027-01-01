@@ -838,7 +838,10 @@ fn garble(text: &str, ground: GroundScript, tech_lower: &HashSet<String>) -> Str
             .char_indices()
             .map(|(i, c)| {
                 let pos = from + i;
-                if spans.iter().any(|s| s.range.start <= pos && pos < s.range.end) {
+                if spans
+                    .iter()
+                    .any(|s| s.range.start <= pos && pos < s.range.end)
+                {
                     c
                 } else {
                     layout::map_char(c, direction).unwrap_or(c)
