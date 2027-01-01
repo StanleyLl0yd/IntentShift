@@ -532,3 +532,18 @@ fn online_letter_and_comma_boundaries() {
         assert_eq!(edit.replacement, expected);
     }
 }
+
+#[test]
+fn short_pairs_with_letter_keys() {
+    for (typed, expected) in [
+        ("ofc ukzye", "щас гляну"),
+        ("of ,ele", "ща буду"),
+        ("crjhj ,ele", "скоро буду"),
+        ("of ghble", "ща приду"),
+        ("of value", "of value"),
+        ("of ,the", "of ,the"),
+    ] {
+        assert_eq!(automatic(typed), expected);
+        assert_eq!(correct(typed, typed), expected);
+    }
+}

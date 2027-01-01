@@ -154,11 +154,43 @@ fn has_russian_vowel(word: &str) -> bool {
     word.contains(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
 }
 
+fn inflected_pair(left: &str, right: &str) -> bool {
+    if left.len() < 2
+        || !left.bytes().all(|b| b.is_ascii_lowercase())
+        || (dict::is_en(left) && left.len() != 2)
+        || right.len() < 4
+        || !right
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b",.;".contains(&b))
+    {
+        return false;
+    }
+    let stem = right.trim_matches([',', '.', ';']);
+    if stem.len() < 3 || dict::is_en(stem) || dict::is_tech(stem) {
+        return false;
+    }
+    let verb = layout::convert(right, Direction::UsToRu);
+    if !(verb.ends_with(['у', 'ю']) || verb.ends_with("усь") || verb.ends_with("юсь"))
+        || !ngrams::unseen_english_pair(right)
+        || ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, right) < NGRAM_MARGIN_AUTO
+    {
+        return false;
+    }
+    let first = layout::convert(left, Direction::UsToRu);
+    has_russian_vowel(&first)
+        && (left.len() <= 3
+            || ngrams::score(Language::Ru, &first) - ngrams::score(Language::En, left)
+                >= NGRAM_MARGIN_AUTO)
+}
+
 fn supported_pair(slice: &str) -> bool {
     let mut words = slice.split_whitespace();
     let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
         return false;
     };
+    if inflected_pair(left, right) {
+        return true;
+    }
     let mut strong = false;
     for word in [left, right] {
         if word.len() < 2 || !word.bytes().all(|b| b.is_ascii_lowercase()) || dict::is_en(word) {
