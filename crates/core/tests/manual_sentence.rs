@@ -504,3 +504,22 @@ fn ambiguous_chat_stays_clean_at_every_boundary() {
         }
     }
 }
+
+#[test]
+fn online_letter_and_comma_boundaries() {
+    use intentshift_core::Mode;
+    use intentshift_core::layout::{Direction, convert};
+    use intentshift_core::smart::decide_online_prefix;
+
+    for expected in ["я знаю ответ.", "Я люблю тебя.", "Привет, я дома."]
+    {
+        let typed = convert(expected, Direction::RuToEn);
+        let text = format!("Ready? {typed} ");
+        let decision = decide_online_prefix(&text, LayoutId::UsQwerty, Mode::Automatic);
+        let Action::Replace(edit) = decision.action else {
+            panic!("missing edit for {typed}");
+        };
+        assert_eq!(edit.range.slice(&text), Some(typed.as_str()));
+        assert_eq!(edit.replacement, expected);
+    }
+}
