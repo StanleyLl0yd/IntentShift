@@ -1021,8 +1021,14 @@ fn english_phrase(slice: &str) -> Option<String> {
     let mut pronoun = false;
     let mut proper = false;
     let mut native = false;
-    let period = slice.ends_with('ю');
-    let slice = slice.strip_suffix('ю').unwrap_or(slice);
+    let ending = match slice.chars().next_back()? {
+        'ю' => Some('.'),
+        ',' => Some('?'),
+        _ => None,
+    };
+    let body = slice.strip_suffix(['ю', ',']).unwrap_or(slice);
+    let normalized = body.replace('б', ",");
+    let slice = normalized.as_str();
     for piece in slice.split_inclusive(|c: char| !c.is_alphabetic() && !matches!(c, '\'' | '’')) {
         let word = piece.trim_end_matches(|c: char| !c.is_alphabetic());
         let gap = &piece[word.len()..];
@@ -1082,9 +1088,7 @@ fn english_phrase(slice: &str) -> Option<String> {
         }
         result.push_str(gap);
     }
-    if period {
-        result.push('.');
-    }
+    result.extend(ending);
     let supported = (anchors > 0 && contextual)
         || (!native && (anchors >= 2 || (words >= 3 && pronoun && proper)));
     (words > 1 && supported && unfamiliar * 2 <= words).then_some(result)
