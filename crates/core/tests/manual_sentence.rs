@@ -414,7 +414,12 @@ fn automatic(text: &str) -> String {
 fn automatic_complete_russian_phrases() {
     use intentshift_core::layout::{Direction, convert};
 
-    for expected in ["мы купили хлеб.", "я хочу домой.", "Привет, ты дома?"] {
+    for expected in [
+        "мы купили хлеб.",
+        "я хочу домой.",
+        "Привет, ты дома?",
+        "привет.",
+    ] {
         let typed = convert(expected, Direction::RuToEn);
         assert_eq!(automatic(&typed), expected);
     }
@@ -428,7 +433,7 @@ proptest::proptest! {
     fn completed_russian_phrases_are_atomic(
         words in proptest::collection::vec(proptest::sample::select(vec![
             "я", "мы", "это", "ёж", "хочу", "хлеб", "домой", "купили", "люблю", "ещё",
-        ]), 2..=6),
+        ]), 1..=6),
         mark in proptest::sample::select(vec!['.', '?', '!']),
     ) {
         use intentshift_core::layout::{Direction, convert};

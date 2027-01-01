@@ -376,7 +376,6 @@ impl<'a> Planner<'a> {
             && self.mode == Mode::Automatic
             && script_of(slice) == Script::Latin
             && slice.trim_end().ends_with(['/', '&', '!'])
-            && slice.split_whitespace().nth(1).is_some()
         {
             let range = Range {
                 start: self.base,
@@ -387,20 +386,7 @@ impl<'a> Planner<'a> {
             }
             let body = slice.trim();
             let phrase = body.strip_suffix('!').unwrap_or(body);
-            let evidence = phrase.replace(['«', '»', '—', '–', '-', '^', '
-                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
-            }
-            return Decision::replace(
-                range,
-                slice.to_owned(),
-                layout::convert(slice, Direction::UsToRu),
-                NextLayout::Switch(LayoutId::RuJcuken),
-                0.8,
-                ReasonCode::NeighborContextSupport,
-            );
-        }
-
-], " ");
+            let evidence = phrase.replace(['«', '»', '—', '–', '-', '^', '$'], " ");
             if russian_phrase(evidence.trim()).is_none() {
                 return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
             }
