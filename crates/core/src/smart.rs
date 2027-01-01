@@ -575,8 +575,17 @@ impl<'a> Planner<'a> {
             {
                 words.push((start, end, word));
             } else if word.is_ascii() && !dict::is_tech(&word.to_lowercase()) {
+                // An acronym or an inferred filename can itself be wrong-layout prose.
                 let key = word.trim_end_matches(['/', '&', '?']);
-                if dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase()) {
+                let inferred_file = key.rsplit_once('.').is_some_and(|(stem, ext)| {
+                    stem.bytes().all(|b| b.is_ascii_alphabetic())
+                        && ext.len() >= 5
+                        && !protect::COMMON_FILE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+                });
+                if inferred_file
+                    || key.bytes().all(|b| b.is_ascii_uppercase())
+                    || dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase())
+                {
                     return None;
                 }
             }

@@ -23,7 +23,7 @@ pub struct ProtectedSpan {
     pub kind: ProtectedKind,
 }
 
-const COMMON_FILE_EXTS: &[&str] = &[
+pub(crate) const COMMON_FILE_EXTS: &[&str] = &[
     "txt", "md", "yaml", "yml", "json", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml",
     "html", "htm", "css", "js", "ts", "rs", "py", "go", "java", "c", "h", "cpp", "sh", "bat",
     "cmd", "ps1", "psm1", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "png", "jpg", "jpeg",
