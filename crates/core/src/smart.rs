@@ -150,6 +150,10 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
     planner.run(prefix)
 }
 
+fn has_russian_vowel(word: &str) -> bool {
+    word.contains(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
+}
+
 fn supported_pair(slice: &str) -> bool {
     let mut words = slice.split_whitespace();
     let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
@@ -161,7 +165,7 @@ fn supported_pair(slice: &str) -> bool {
             return false;
         }
         let target = layout::convert(word, Direction::UsToRu);
-        if !target.contains(['а', 'е', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я']) {
+        if !has_russian_vowel(&target) {
             return false;
         }
         if word.len() >= 5
@@ -552,16 +556,39 @@ impl<'a> Planner<'a> {
                         && c.reason != ReasonCode::NgramContextAgreement
                 })
             });
+            let abbreviations = slice
+                .split_whitespace()
+                .all(|w| w.len() <= 3 && w.bytes().all(|b| b.is_ascii_alphabetic()));
             let context = tokens.iter().any(|t| {
                 let key = slice[t.start..t.end].to_lowercase();
                 match t.script {
-                    Script::Latin => dict::is_ru(&layout::convert(&key, Direction::UsToRu)),
+                    Script::Latin => {
+                        let conflict = abbreviations && dict::is_en(&key);
+                        !conflict && dict::is_ru(&layout::convert(&key, Direction::UsToRu))
+                    }
                     Script::Cyrillic => dict::is_en(&layout::convert(&key, Direction::RuToEn)),
                     _ => false,
                 }
             });
             let mixed = self.online && n > 2 && script_of(slice) == Script::Other;
-            let syntax = slice.contains(['=', '(', ')', '/']);
+            let compact_id = slice.split_whitespace().any(|w| {
+                w.bytes().any(|b| b.is_ascii_digit()) && w.bytes().any(|b| b.is_ascii_alphabetic())
+            });
+            let implausible = tokens.iter().any(|t| {
+                let w = &slice[t.start..t.end];
+                if t.script != Script::Cyrillic || w.chars().count() < 2 {
+                    return false;
+                }
+                let mapped = layout::convert(w, Direction::RuToEn).to_lowercase();
+                !mapped.contains(['a', 'e', 'i', 'o', 'u', 'y']) && !dict::is_en(&mapped)
+            });
+            let short_pair = tokens[..2].iter().all(|t| {
+                let w = &slice[t.start..t.end];
+                w.chars().count() <= 3 && has_russian_vowel(&w.to_lowercase())
+            });
+            let syntax = compact_id
+                || (short_pair && implausible && script_of(slice) == Script::Cyrillic)
+                || slice.contains(['=', '(', ')', '/']);
             if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];

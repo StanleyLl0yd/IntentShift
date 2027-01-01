@@ -140,6 +140,7 @@ fn measure(
     direction: Direction,
 ) -> Result<Value, String> {
     let mut counts: [Counts; 3] = Default::default();
+    let mut mixed_causes = BTreeMap::<&str, usize>::new();
     let mut terminal_misses = 0;
     let mut only_punctuation = 0;
     let mut ids = HashSet::new();
@@ -152,6 +153,23 @@ fn measure(
         let wrong = distort(text, direction);
         let results = evaluate(&wrong, typed)?;
         let online = &results[2];
+        if target == LayoutId::RuJcuken && online != text && online != &wrong {
+            let full = format!("{wrong} ");
+            let once = smart::decide_online_prefix(&full, typed, Mode::Automatic);
+            let restored = apply_decision(&full, &once)?;
+            let cause = if restored.trim_end() == text {
+                "early_edits"
+            } else if wrong.ends_with('!') {
+                "exclamation"
+            } else if wrong.contains(". ") || wrong.contains("? ") {
+                "ambiguous_boundary"
+            } else if results[0] == text {
+                "completion_guard"
+            } else {
+                "no_phrase_support"
+            };
+            *mixed_causes.entry(cause).or_default() += 1;
+        }
         terminal_misses += usize::from(
             text.ends_with(['.', '?', '!'])
                 && online.chars().next_back() != text.chars().next_back(),
@@ -181,6 +199,7 @@ fn measure(
     let [phrase, manual, online] = counts;
     Ok(json!({
         "sentences": ids.len(),
+        "online_mixed_causes": mixed_causes,
         "online_terminal_misses": terminal_misses,
         "online_only_punctuation": only_punctuation,
         "phrase": phrase.report(&vocabulary),
