@@ -130,15 +130,7 @@ fn evaluate(text: &str, layout: LayoutId) -> Result<[String; 3], String> {
 }
 
 fn distort(text: &str, direction: Direction) -> String {
-    let mut wrong = String::new();
-    for ch in text.chars() {
-        if ch.is_alphabetic() {
-            wrong.push_str(&layout::convert(&ch.to_string(), direction));
-        } else {
-            wrong.push(ch);
-        }
-    }
-    wrong
+    layout::convert(text, direction)
 }
 
 fn measure(
@@ -220,6 +212,12 @@ pub(super) fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physical_punctuation() {
+        assert_eq!(distort("я, ты.?", Direction::RuToEn), "z? ns/&");
+        assert_eq!(distort("a, b.?", Direction::UsToRu), "фб ию,");
+    }
 
     #[test]
     fn score_sentences_including_punctuation() -> Result<(), String> {

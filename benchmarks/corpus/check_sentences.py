@@ -1,35 +1,60 @@
-"""Compare each fixed corpus stratum independently."""
+"""Compare fixed-size physical-key strata with the target branch."""
 
 import json
 import sys
 from pathlib import Path
 
 
-def load(name):
-    return json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+def rows(directory):
+    def read(name):
+        return json.loads((Path(directory) / name).read_text(encoding="utf-8"))
+
+    corpus = read("corpus.json")
+    synthetic = read("report.json")
+    result = {}
+    for mode in synthetic["interfaces"]:
+        name = mode["interface"].split("_")[0]
+        result["keep/" + name] = [mode["keep_overall"]["false_positives"]]
+        for index, lang in enumerate(("ru", "en")):
+            key = f"{lang}/{name}"
+            row = corpus[lang][name]
+            sentence = row["sentence"]
+            result["speech/" + key] = [
+                row["corrected"]["total"], row["corrected"]["count"],
+                row["false_positives"]["count"], sentence["mixed"]["count"],
+                sentence["false_positives"]["count"], sentence["corrected"]["count"],
+                sentence["unchanged"]["count"], row["partial"]["count"],
+                row["unchanged"]["count"], row["clean_nonletter_edits"],
+            ]
+            words = mode["words"][index]
+            result["synthetic/" + key] = [
+                words["total"], words["corrected"], words["false_positives"], words["clean"]
+            ]
+    if len(result) != 15:
+        sys.exit("Missing strata")
+    return result
 
 
-baseline = load("sentences.json")
-limits = load("sentence_limits.json")
-current = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-errors = []
-for language in ("ru", "en"):
-    for mode in ("phrase", "manual", "online"):
-        row = current[language][mode]
-        sentence = row["sentence"]
-        ref = baseline[language][mode]
-        prefix = f"{language}/{mode}"
-        if sum(sentence[key]["count"] for key in ("corrected", "mixed", "unchanged")) != 1000:
-            errors.append(f"{prefix}: invalid sentence counts")
-        for key, actual in (
-            ("mixed", sentence["mixed"]),
-            ("clean_sentences", sentence["false_positives"]),
-            ("clean_words", row["false_positives"]),
-        ):
-            limit = ref[key]
-            latest = limits[language][mode][key]
-            maximum = min(limit["count"], latest["count"])
-            if actual["total"] != limit["total"] or actual["count"] > maximum:
-                errors.append(f"{prefix}/{key}: {actual['count']} vs {maximum}")
-if errors:
-    sys.exit("\n".join(errors))
+def compare(current, reference):
+    errors = []
+    for key, base in reference.items():
+        now = current[key]
+        if key.startswith("keep/"):
+            failed = now[0] > base[0]
+        else:
+            failed = now[0] != base[0] or now[1] < base[1] or now[2] > base[2]
+            if key.startswith("speech/"):
+                failed |= now[3] > base[3] or now[4] > base[4] or now[9] > base[9]
+                failed |= sum(now[i] for i in (3, 5, 6)) != 1000
+            else:
+                failed |= now[3] != base[3]
+        if failed:
+            errors.append(f"{key} regression: {base} -> {now}")
+    if errors:
+        sys.exit("\n".join(errors))
+
+
+actual = rows(sys.argv[1])
+print("PHYSICAL", sys.argv[2], json.dumps(actual, separators=(",", ":")))
+if len(sys.argv) > 3:
+    compare(actual, rows(sys.argv[3]))
