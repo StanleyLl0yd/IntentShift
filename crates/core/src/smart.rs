@@ -170,12 +170,16 @@ fn inflected_pair(left: &str, right: &str) -> bool {
     if stem.len() < 3 || dict::is_en(stem) || dict::is_tech(stem) {
         return false;
     }
-    if let Some(bare) = right.strip_suffix('.')
-        && dict::is_ru(&layout::convert(bare, Direction::UsToRu))
-    {
-        return false;
-    }
     let verb = layout::convert(right, Direction::UsToRu);
+    if let Some(bare) = right.strip_suffix('.') {
+        // A real sentence stop must not inflate evidence against the source word.
+        let margin = ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, bare);
+        if dict::is_ru(&layout::convert(bare, Direction::UsToRu))
+            || (!dict::is_ru(&verb) && margin < 3.0 * NGRAM_MARGIN_AUTO)
+        {
+            return false;
+        }
+    }
     if !(verb.ends_with(['у', 'ю']) || verb.ends_with("усь") || verb.ends_with("юсь"))
         || !ngrams::unseen_english_pair(right)
         || ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, right)
