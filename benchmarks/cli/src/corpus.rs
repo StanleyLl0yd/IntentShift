@@ -189,6 +189,32 @@ fn measure(
     }))
 }
 
+fn chat(data: &str) -> Result<Value, String> {
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+    for row in data.lines() {
+        let (lang, text) = row.split_once('\t').ok_or("invalid chat row")?;
+        if !seen.insert(text) || text.split_whitespace().count() < 2 {
+            return Err("invalid chat phrase".into());
+        }
+        let ru = LayoutId::RuJcuken;
+        let en = LayoutId::UsQwerty;
+        let (target, typed, direction) = match lang {
+            "ru" => (ru, en, Direction::RuToEn),
+            "en" => (en, ru, Direction::UsToRu),
+            _ => return Err("unknown chat language".into()),
+        };
+        let wrong = distort(text, direction);
+        let answers = evaluate(&wrong, typed)?;
+        let controls = evaluate(text, target)?;
+        rows.push(json!({
+            "lang": lang, "exact": answers.map(|s| s == text),
+            "changed": controls.map(|s| s != text)
+        }));
+    }
+    Ok(json!(rows))
+}
+
 fn clean(data: &str) -> Result<Value, String> {
     let mut rows = json!({});
     let mut seen = HashSet::new();
@@ -244,6 +270,7 @@ pub(super) fn run() -> Result<(), String> {
         "arch": std::env::consts::ARCH,
         "ru": russian,
         "en": english,
+        "chat": chat(include_str!("../../corpus/chat.tsv"))?,
         "clean": clean(include_str!("../../corpus/clean.tsv"))?,
         "reserve": clean(include_str!("../../corpus/reserve.tsv"))?,
         "probes_excluded": probes,

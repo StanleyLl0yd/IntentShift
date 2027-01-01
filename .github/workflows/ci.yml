@@ -105,7 +105,7 @@ jobs:
             dir="$RUNNER_TEMP/$sha"
             mkdir "$dir"
             git archive "$sha" | tar -x -C "$dir"
-            cp benchmarks/corpus/{clean,reserve}.tsv "$dir/benchmarks/corpus/"
+            cp benchmarks/corpus/{clean,reserve,chat,chat_reserve}.tsv "$dir/benchmarks/corpus/"
             cp benchmarks/cli/src/{main,corpus}.rs "$dir/benchmarks/cli/src/"
             (
               cd "$dir"
