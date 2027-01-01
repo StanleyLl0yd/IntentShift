@@ -245,6 +245,7 @@ pub(super) fn run() -> Result<(), String> {
         "ru": russian,
         "en": english,
         "clean": clean(include_str!("../../corpus/clean.tsv"))?,
+        "reserve": clean(include_str!("../../corpus/reserve.tsv"))?,
         "probes_excluded": probes,
     });
     println!("{report}");

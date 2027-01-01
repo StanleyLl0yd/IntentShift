@@ -101,7 +101,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          for sha in "$BASE"; do
+          for sha in e52712435b39a98b1489b6d9ee0f1e81bd09f90f "$BASE"; do
             dir="$RUNNER_TEMP/$sha"
             mkdir "$dir"
             git archive "$sha" | tar -x -C "$dir"
