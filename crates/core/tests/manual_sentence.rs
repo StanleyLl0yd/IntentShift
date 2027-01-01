@@ -244,3 +244,28 @@ fn every_letter_key_can_start_or_end_a_word() {
         }
     }
 }
+
+#[test]
+fn manual_uses_layout_evidence_for_unknown_words() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for expected in [
+        "мы купили хлеб.",
+        "я хочу домой.",
+        "привет фырканье бормотун.",
+        "привет мне фырканье бормотун тарабарщина",
+    ] {
+        let typed = convert(expected, Direction::RuToEn);
+        assert_eq!(correct(&typed, &typed), expected);
+    }
+    for input in [
+        "abc def/",
+        "I want bread.",
+        "ghbdtn https://example.org [kt,/",
+        "ghbdtn C:\\tmp\\file.txt [kt,/",
+        "ghbdtn `let x = 1` [kt,/",
+        "ghbdtn API [kt,/",
+    ] {
+        assert_eq!(correct(input, input), input);
+    }
+}

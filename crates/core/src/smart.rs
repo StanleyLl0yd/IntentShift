@@ -1058,6 +1058,8 @@ fn russian_phrase(slice: &str) -> Option<String> {
     let mut words = 0;
     let mut evidence = 0;
     let mut strong = false;
+    let mut anchors = 0;
+    let mut letter_key = false;
     for quote in ['"', '\''] {
         let paired = slice.matches(quote).count() > 1;
         if paired && slice.split_whitespace().any(|w| w.ends_with(quote)) {
@@ -1100,6 +1102,8 @@ fn russian_phrase(slice: &str) -> Option<String> {
         if !exact && (dict::is_en(stem) || dict::is_tech(stem)) {
             return None;
         }
+        anchors += usize::from(exact);
+        letter_key |= word.len() > 2 && ambiguous_word(word) && !dict::is_en(stem);
         if exact || morph::lookup(Language::Ru, &key).is_some() {
             evidence += 1;
             strong |= exact && word.len() > 1 && !dict::is_en(&lower);
@@ -1112,7 +1116,9 @@ fn russian_phrase(slice: &str) -> Option<String> {
     if slice.ends_with('/') {
         result.push('.');
     }
-    (strong && evidence * 2 >= words).then_some(result)
+    // A physical period and a letter on a punctuation key corroborate a short anchor.
+    let physical = slice.ends_with('/') && anchors > 0 && (strong || letter_key);
+    (physical || (strong && (anchors >= 2 || evidence * 2 >= words))).then_some(result)
 }
 
 fn yo_context(slice: &str) -> bool {
