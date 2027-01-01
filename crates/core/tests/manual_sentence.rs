@@ -292,3 +292,10 @@ fn physical_commas_join_clauses_without_crossing_real_questions() {
         assert_eq!(correct(text, text), text);
     }
 }
+
+#[test]
+fn ambiguous_trailing_letter_stays_atomic() {
+    let input = "ghbdtn ,s,";
+    let output = correct(input, input);
+    assert!(output == input || output == "привет быб");
+}

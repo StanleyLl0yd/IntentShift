@@ -1120,7 +1120,7 @@ fn russian_phrase(slice: &str) -> Option<String> {
             let last = mapped.pop()?;
             let bare = dict::is_ru(&mapped.to_lowercase());
             let full = dict::is_ru(&format!("{mapped}{last}").to_lowercase());
-            if bare == full {
+            if bare == full || (bare && ambiguous_word(&word[..word.len() - 1])) {
                 return None;
             }
             if bare {
