@@ -184,11 +184,14 @@ fn inflected_pair(left: &str, right: &str) -> bool {
                 >= NGRAM_MARGIN_AUTO)
 }
 
-fn supported_pair(slice: &str) -> bool {
+fn supported_pair(slice: &str, online: bool) -> bool {
     let mut words = slice.split_whitespace();
     let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
         return false;
     };
+    if online && right.starts_with(',') && script_of(left) == Script::Cyrillic {
+        return inflected_pair(&layout::convert(left, Direction::RuToEn), right);
+    }
     if inflected_pair(left, right) {
         return true;
     }
@@ -238,8 +241,18 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
                 return true;
             }
             if c == '.' {
-                let key = layout::convert(left, Direction::UsToRu).to_lowercase();
-                return !dict::is_ru(&format!("{key}ю"));
+                let source = left.to_ascii_lowercase();
+                let stem = layout::convert(&source, Direction::UsToRu);
+                let full = format!("{stem}ю");
+                if dict::is_ru(&full) {
+                    return false;
+                }
+                return source.len() < 3
+                    || dict::is_ru(&stem)
+                    || dict::is_tech(&source)
+                    || !has_russian_vowel(&stem)
+                    || ngrams::score(Language::Ru, &full) - ngrams::score(Language::En, &source)
+                        < NGRAM_MARGIN_AUTO;
             }
             let continuation = left.bytes().all(|b| b.is_ascii_lowercase())
                 && line[i + 1..]
@@ -274,13 +287,14 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     let support = tail.split_whitespace().filter(|w| dict::is_ru(w)).count();
     if keys.ends_with('!') {
         // Unlike physical period and question keys, ! supplies no layout evidence.
-        if !tail.split_whitespace().any(|w| {
+        let direct = tail.split_whitespace().any(|w| {
             let word = w.trim_end_matches('?').to_ascii_lowercase();
             word.is_ascii()
                 && word.len() > 1
                 && !dict::is_en(&word)
                 && dict::is_ru(&layout::convert(&word, Direction::UsToRu))
-        }) {
+        });
+        if !direct && support < 2 {
             return None;
         }
     } else if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
@@ -302,10 +316,22 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
             return None;
         }
     }
-    let replacement = if keys.contains(['—', '–', '!']) {
-        // Score across typographic dashes without changing the separators.
+    let replacement = if keys.contains(['—', '–', '!', '-']) {
         let body = keys.strip_suffix('!').unwrap_or(&keys);
-        russian_phrase(&body.replace(['—', '–'], " "))?;
+        // Do not split flags or identifiers to manufacture evidence.
+        for word in body.split_whitespace().filter(|w| w.contains('-')) {
+            let (left, right) = word.trim_end_matches('?').split_once('-')?;
+            for part in [left, right] {
+                let key = part.to_ascii_lowercase();
+                if dict::is_en(&key)
+                    || dict::is_tech(&key)
+                    || !dict::is_ru(&layout::convert(&key, Direction::UsToRu))
+                {
+                    return None;
+                }
+            }
+        }
+        russian_phrase(&body.replace(['—', '–', '-'], " "))?;
         layout::convert(&keys, Direction::UsToRu)
     } else {
         russian_phrase(&keys)?
@@ -576,7 +602,7 @@ impl<'a> Planner<'a> {
         if self.mode == Mode::Automatic
             && !self.tentative_last
             && !has_protected_or_tech
-            && supported_pair(slice)
+            && supported_pair(slice, self.online)
         {
             let range = Range {
                 start: self.base,
@@ -676,6 +702,15 @@ impl<'a> Planner<'a> {
             let syntax = compact_id
                 || (short_pair && implausible && script_of(slice) == Script::Cyrillic)
                 || slice.contains(['=', '(', ')', '/']);
+            if n == 2 && short_pair && script_of(slice) == Script::Cyrillic && !anchored {
+                for (token, proposal) in tokens.iter().zip(&mut proposals) {
+                    let word = &slice[token.start..token.end];
+                    let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
+                    if !dict::is_en(&mapped) {
+                        *proposal = Proposal::keep(ReasonCode::ShortAmbiguousToken);
+                    }
+                }
+            }
             if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];

@@ -337,6 +337,10 @@ fn online_revisits_only_a_completed_prefix() {
         "Ready! привет, ты дома! "
     );
     assert_eq!(replay("hello world! "), "hello world! ");
+    assert_eq!(replay("crjhj ,ele "), "скоро буду ");
+    assert_eq!(replay("of ,ele "), "ща буду ");
+    assert_eq!(replay("ofc ukzye "), "щас гляну ");
+    assert_eq!(replay("ща иду "), "ща иду ");
     for text in ["hello world/ ", "see https://example.com/ ", "x = b + c/ "] {
         assert_eq!(replay(text), text);
     }
@@ -526,6 +530,8 @@ fn online_letter_and_comma_boundaries() {
         "Я люблю тебя.",
         "Привет, я дома.",
         "привет, мир прекрасен.",
+        "я подбираю ответ.",
+        "я знаю, что-то дома.",
     ] {
         let typed = convert(expected, Direction::RuToEn);
         let text = format!("Ready? {typed} ");
