@@ -223,7 +223,7 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     // Recover keys for words already corrected by previous prefix decisions.
     let mut keys = String::with_capacity(line.len());
     for c in line.chars() {
-        if c.is_ascii() {
+        if c.is_ascii() || matches!(c, '—' | '–') {
             keys.push(c);
         } else {
             keys.push(layout::map_char(c, Direction::RuToEn)?);
@@ -237,9 +237,31 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     let known = dict::is_ru(&layout::convert(last, Direction::UsToRu).to_lowercase());
     let support = tail.split_whitespace().filter(|w| dict::is_ru(w)).count();
     if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
-        return None;
+        // A physical comma can leave strong words unconverted until completion.
+        if !keys.contains("? ") {
+            return None;
+        }
+        let anchors = keys[..keys.len() - 1]
+            .split_whitespace()
+            .map(|w| w.trim_end_matches('?').to_ascii_lowercase())
+            .filter(|w| {
+                w.len() > 1
+                    && !dict::is_en(w)
+                    && dict::is_ru(&layout::convert(w, Direction::UsToRu))
+            })
+            .take(2)
+            .count();
+        if anchors < 2 {
+            return None;
+        }
     }
-    let replacement = russian_phrase(&keys)?;
+    let replacement = if keys.contains(['—', '–']) {
+        // Score across typographic dashes without changing the separators.
+        russian_phrase(&keys.replace(['—', '–'], " "))?;
+        layout::convert(&keys, Direction::UsToRu)
+    } else {
+        russian_phrase(&keys)?
+    };
     Some(Decision::replace(
         range,
         line.to_owned(),
