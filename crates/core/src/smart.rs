@@ -592,7 +592,10 @@ impl<'a> Planner<'a> {
             && slice.split_whitespace().nth(1).is_some()
             && proposals.iter().any(|p| p.convert.is_some())
             && proposals.iter().any(|p| p.convert.is_none())
-            && !slice.contains([':', '/', '\\', '=', '(', ')'])
+            && slice.chars().all(|c| {
+                c.is_ascii_alphabetic() || c.is_whitespace() || c == '.' || LETTER_KEYS.contains(c)
+            })
+            && !slice.contains(':')
         {
             let range = Range {
                 start: self.base,
