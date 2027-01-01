@@ -332,6 +332,8 @@ fn online_revisits_only_a_completed_prefix() {
         let typed = convert(expected, Direction::RuToEn);
         assert_eq!(replay(&format!("{typed} ")), format!("{expected} "));
     }
+    assert_eq!(replay("Ready! ghbdtn? ns ljvf! "), "Ready! привет, ты дома! ");
+    assert_eq!(replay("hello world! "), "hello world! ");
     for text in ["hello world/ ", "see https://example.com/ ", "x = b + c/ "] {
         assert_eq!(replay(text), text);
     }

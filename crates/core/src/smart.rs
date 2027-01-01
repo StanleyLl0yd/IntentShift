@@ -172,7 +172,8 @@ fn inflected_pair(left: &str, right: &str) -> bool {
     let verb = layout::convert(right, Direction::UsToRu);
     if !(verb.ends_with(['у', 'ю']) || verb.ends_with("усь") || verb.ends_with("юсь"))
         || !ngrams::unseen_english_pair(right)
-        || ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, right) < NGRAM_MARGIN_AUTO
+        || ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, right)
+            < NGRAM_MARGIN_AUTO
     {
         return false;
     }
@@ -215,10 +216,13 @@ fn supported_pair(slice: &str) -> bool {
 
 fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> {
     let end = prefix.trim_end();
-    if !end.ends_with(['/', '&']) {
+    if !end.ends_with(['/', '&', '!']) {
         return None;
     }
-    let line = end.rsplit(['\n', '\r', '!']).next()?.trim_start();
+    let start = end[..end.len() - 1]
+        .rfind(['\n', '\r', '!'])
+        .map_or(0, |i| i + 1);
+    let line = end[start..].trim_start();
     if line.len() > 512 || line.contains("/ ") {
         return None;
     }
@@ -268,7 +272,18 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     let tail = &line[..line.len() - 1];
     let known = dict::is_ru(&layout::convert(last, Direction::UsToRu).to_lowercase());
     let support = tail.split_whitespace().filter(|w| dict::is_ru(w)).count();
-    if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
+    if keys.ends_with('!') {
+        // Unlike physical period and question keys, ! supplies no layout evidence.
+        if !tail.split_whitespace().any(|w| {
+            let word = w.trim_end_matches('?').to_ascii_lowercase();
+            word.is_ascii()
+                && word.len() > 1
+                && !dict::is_en(&word)
+                && dict::is_ru(&layout::convert(&word, Direction::UsToRu))
+        }) {
+            return None;
+        }
+    } else if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
         // A physical comma can leave strong words unconverted until completion.
         if !keys.contains("? ") {
             return None;
@@ -287,9 +302,10 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
             return None;
         }
     }
-    let replacement = if keys.contains(['—', '–']) {
+    let replacement = if keys.contains(['—', '–', '!']) {
         // Score across typographic dashes without changing the separators.
-        russian_phrase(&keys.replace(['—', '–'], " "))?;
+        let body = keys.strip_suffix('!').unwrap_or(&keys);
+        russian_phrase(&body.replace(['—', '–'], " "))?;
         layout::convert(&keys, Direction::UsToRu)
     } else {
         russian_phrase(&keys)?
@@ -306,7 +322,7 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
 
 fn physical_comma(body: &str, index: usize) -> bool {
     let right = &body[index + 1..];
-    if !right.starts_with(char::is_whitespace) || !right.ends_with(['/', '&']) {
+    if !right.starts_with(char::is_whitespace) || !right.ends_with(['/', '&', '!']) {
         return false;
     }
     let left = body[..index].split_whitespace().next_back().unwrap_or("");
