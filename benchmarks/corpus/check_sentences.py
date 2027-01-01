@@ -32,6 +32,17 @@ def rows(directory):
             ]
     if len(result) != 15:
         sys.exit("Missing strata")
+    for split in ("clean", "reserve"):
+        if split not in corpus:
+            continue
+        for lang in ("ru", "en"):
+            sample = [r for r in corpus[split].values() if r["lang"] == lang]
+            if len(sample) != (64 if split == "clean" else 24):
+                sys.exit("Incomplete controls")
+            for i, mode in enumerate(("phrase", "manual", "online")):
+                result[f"keep/{split}/{lang}/{mode}"] = [
+                    sum(row["changed"][i] for row in sample)
+                ]
     return result
 
 

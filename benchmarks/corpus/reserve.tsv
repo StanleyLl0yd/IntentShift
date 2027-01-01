@@ -1,0 +1,48 @@
+en	slang	np cya
+en	slang	ikr rn
+en	slang	u ok fam
+ru	slang	хз мб
+ru	slang	ору жиза
+ru	slang	кста ок
+en	abbr	cc bcc
+en	abbr	aka vs
+en	abbr	ttyl nvm
+ru	abbr	км ч
+ru	abbr	стр. табл.
+ru	abbr	напр. см.
+en	tools	dig nslookup
+en	tools	ffmpeg mpv
+en	tools	tar gzip
+ru	tools	версия Python
+ru	tools	сервис nginx
+ru	tools	тест в curl
+en	shell	ps aux
+en	shell	cargo test
+en	shell	cat file.txt
+ru	shell	cp а б
+ru	shell	rm пример.txt
+ru	shell	echo готово
+en	code	for i in xs:
+en	code	a != b
+en	code	return x;
+ru	code	вывод(итог)
+ru	code	а != б
+ru	code	# проверка
+en	sql	LIMIT 10
+en	sql	SELECT now();
+en	sql	IS NOT NULL
+ru	sql	UPDATE вещи SET вес=1
+ru	sql	SELECT 'да'
+ru	sql	WHERE сумма > 0
+en	names	Mary Ann
+en	names	Jo Li
+en	names	Ian Bell
+ru	names	Юлия Зайцева
+ru	names	Глеб Титов
+ru	names	Марк Левин
+en	translit	chto novogo
+en	translit	khorosho da
+en	translit	zhdu tebya
+ru	translit	гуд найт
+ru	translit	йес ай кэн
+ru	translit	си ю

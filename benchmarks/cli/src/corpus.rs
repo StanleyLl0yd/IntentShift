@@ -189,6 +189,30 @@ fn measure(
     }))
 }
 
+fn clean(data: &str) -> Result<Value, String> {
+    let mut rows = json!({});
+    let mut seen = HashSet::new();
+    for (index, row) in data.lines().enumerate() {
+        let mut fields = row.splitn(3, '\t');
+        let lang = fields.next().ok_or("missing language")?;
+        let category = fields.next().ok_or("missing category")?;
+        let text = fields.next().ok_or("missing control")?;
+        if text.is_empty() || !seen.insert(text) {
+            return Err("invalid clean row".into());
+        }
+        let layout = match lang {
+            "ru" => LayoutId::RuJcuken,
+            "en" => LayoutId::UsQwerty,
+            _ => return Err("unknown language".into()),
+        };
+        let outputs = evaluate(text, layout)?;
+        rows[index.to_string()] = json!({
+            "lang": lang, "category": category, "changed": outputs.map(|s| s != text)
+        });
+    }
+    Ok(rows)
+}
+
 pub(super) fn run() -> Result<(), String> {
     let ru = LayoutId::RuJcuken;
     let en = LayoutId::UsQwerty;
@@ -220,6 +244,7 @@ pub(super) fn run() -> Result<(), String> {
         "arch": std::env::consts::ARCH,
         "ru": russian,
         "en": english,
+        "clean": clean(include_str!("../../corpus/clean.tsv"))?,
         "probes_excluded": probes,
     });
     println!("{report}");
