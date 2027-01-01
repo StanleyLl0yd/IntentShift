@@ -338,3 +338,23 @@ fn online_revisits_only_a_completed_prefix() {
         assert_eq!(replay(text), text);
     }
 }
+
+#[test]
+fn english_physical_marks() {
+    use intentshift_core::layout::{Direction, convert};
+
+    for expected in [
+        "Yes, I can.",
+        "No, thank you.",
+        "Why not?",
+        "Do you know him?",
+        "Yes, I can, thank you.",
+    ] {
+        let typed = convert(expected, Direction::UsToRu);
+        assert_eq!(correct(&typed, &typed), expected);
+    }
+    for text in ["Да, я могу.", "Нет, спасибо.", "Ты его знаешь?", "Why not?"]
+    {
+        assert_eq!(correct(text, text), text);
+    }
+}
