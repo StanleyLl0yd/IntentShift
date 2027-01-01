@@ -556,8 +556,7 @@ impl<'a> Planner<'a> {
                 let key = slice[t.start..t.end].to_lowercase();
                 match t.script {
                     Script::Latin => {
-                        !dict::is_en(&key)
-                            && dict::is_ru(&layout::convert(&key, Direction::UsToRu))
+                        !dict::is_en(&key) && dict::is_ru(&layout::convert(&key, Direction::UsToRu))
                     }
                     Script::Cyrillic => dict::is_en(&layout::convert(&key, Direction::RuToEn)),
                     _ => false,
