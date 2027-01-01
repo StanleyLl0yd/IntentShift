@@ -538,6 +538,14 @@ impl<'a> Planner<'a> {
     }
 
     fn manual_prose(&self, slice: &str, tokens: &[Token], tech: &[bool]) -> Option<Decision> {
+        // A backtick can also be the Russian letter yo.
+        if slice.contains('`')
+            && (slice.matches('`').count() != 2
+                || !slice.split_whitespace().any(|w| w.starts_with('`'))
+                || !slice.split_whitespace().any(|w| w.ends_with('`')))
+        {
+            return None;
+        }
         let mut words = Vec::new();
         let mut offset = 0;
         for piece in slice.split_inclusive(char::is_whitespace) {
@@ -560,6 +568,9 @@ impl<'a> Planner<'a> {
             {
                 words.push((start, end, word));
             }
+        }
+        if words.len() == 1 && slice.contains('`') {
+            return None;
         }
         let start = words.first()?.0;
         let end = words.last()?.1;
