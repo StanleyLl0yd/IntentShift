@@ -187,13 +187,29 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
         return None;
     }
     let line = end.rsplit(['\n', '\r', '!']).next()?.trim_start();
-    if line.len() > 512 || line.contains(". ") || line.contains("/ ") {
+    if line.len() > 512 || line.contains("/ ") {
         return None;
     }
     let start = line
-        .match_indices('?')
+        .char_indices()
         .rev()
-        .find(|&(i, _)| !physical_comma(line, i))
+        .find(|&(i, c)| {
+            if !matches!(c, '.' | '?') || !line[i + 1..].starts_with(char::is_whitespace) {
+                return false;
+            }
+            let left = line[..i].split_whitespace().next_back().unwrap_or("");
+            if !left.is_ascii() || dict::is_en(&left.to_ascii_lowercase()) {
+                return true;
+            }
+            if c == '.' {
+                let key = layout::convert(left, Direction::UsToRu).to_lowercase();
+                return !dict::is_ru(&format!("{key}ю"));
+            }
+            !physical_comma(line, i)
+                && !line[i + 1..].trim_start().starts_with(|c: char| {
+                    c.is_ascii_lowercase() || matches!(c, 'а'..='я' | 'ё')
+                })
+        })
         .map_or(0, |(i, _)| i + 1);
     let line = line[start..].trim_start();
     let range = Range {
