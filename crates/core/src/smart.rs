@@ -158,10 +158,12 @@ fn ambiguous_command(slice: &str) -> bool {
     let Some((head, arg)) = slice.trim().split_once(' ') else {
         return false;
     };
+    let Some(stem) = arg.strip_suffix('.') else {
+        return false;
+    };
     if !(2..=3).contains(&head.len())
         || !head.bytes().all(|b| b.is_ascii_alphabetic())
-        || !arg.ends_with('.')
-        || !arg[..arg.len() - 1].bytes().all(|b| b.is_ascii_alphabetic())
+        || !stem.bytes().all(|b| b.is_ascii_alphabetic())
     {
         return false;
     }
