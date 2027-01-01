@@ -537,6 +537,7 @@ struct KeepBucket {
 
 #[derive(Serialize)]
 struct InterfaceReport {
+    words: [WordCounts; 2],
     interface: String,
     fix_overall: FixBucket,
     fix_en_to_ru: FixBucket,
@@ -623,6 +624,7 @@ struct KeepAcc {
 
 #[derive(Default, Clone)]
 struct InterfaceAcc {
+    words: [WordCounts; 2],
     fix_overall: FixAcc,
     fix_en_to_ru: FixAcc,
     fix_ru_to_en: FixAcc,
@@ -827,6 +829,26 @@ enum GroundScript {
 
 fn garble(text: &str, ground: GroundScript, tech_lower: &HashSet<String>) -> String {
     let spans = protect::detect_protected(text);
+    let direction = match ground {
+        GroundScript::Ru => Direction::RuToEn,
+        GroundScript::En => Direction::UsToRu,
+    };
+    let gap = |from: usize, to: usize| {
+        text[from..to]
+            .char_indices()
+            .map(|(i, c)| {
+                let pos = from + i;
+                if spans
+                    .iter()
+                    .any(|s| s.range.start <= pos && pos < s.range.end)
+                {
+                    c
+                } else {
+                    layout::map_char(c, direction).unwrap_or(c)
+                }
+            })
+            .collect::<String>()
+    };
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut out = String::new();
     let mut last = 0usize;
@@ -843,7 +865,7 @@ fn garble(text: &str, ground: GroundScript, tech_lower: &HashSet<String>) -> Str
             } else {
                 text.len()
             };
-            out.push_str(&text[last..start]);
+            out.push_str(&gap(last, start));
             let tok = &text[start..end];
             let protected = spans
                 .iter()
@@ -875,7 +897,7 @@ fn garble(text: &str, ground: GroundScript, tech_lower: &HashSet<String>) -> Str
             i += 1;
         }
     }
-    out.push_str(&text[last..]);
+    out.push_str(&gap(last, text.len()));
     out
 }
 
@@ -1066,6 +1088,43 @@ fn record_keep(acc: &mut KeepAcc, correct: bool, violations: usize) {
     acc.protected_violations += violations;
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+struct WordCounts {
+    total: usize,
+    corrected: usize,
+    clean: usize,
+    false_positives: usize,
+}
+
+impl WordCounts {
+    fn score(&mut self, case: &SampleCase, actual: &str) {
+        let expected: Vec<_> = case.expected.chars().collect();
+        let input: Vec<_> = case.input.chars().collect();
+        let output: Vec<_> = actual.chars().collect();
+        assert_eq!(expected.len(), input.len());
+        assert_eq!(expected.len(), output.len());
+        let mut i = 0;
+        while i < expected.len() {
+            if !expected[i].is_alphabetic() {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < expected.len() && expected[i].is_alphabetic() {
+                i += 1;
+            }
+            let correct = output[start..i] == expected[start..i];
+            if case.keep {
+                self.clean += 1;
+                self.false_positives += usize::from(!correct);
+            } else if input[start..i] != expected[start..i] {
+                self.total += 1;
+                self.corrected += usize::from(correct);
+            }
+        }
+    }
+}
+
 fn evaluate_case(
     interface: &str,
     case: &SampleCase,
@@ -1076,6 +1135,8 @@ fn evaluate_case(
     let violations = protected_changes(&case.input, decision);
     match apply_decision(&case.input, decision) {
         Ok(actual) => {
+            let en = matches!(case.direction, "ru_to_en" | "keep_en");
+            acc.words[usize::from(en)].score(case, &actual);
             let correct = actual == case.expected;
             let abstained = matches!(decision.action, Action::KeepUnchanged);
             let reason = format!("{:?}", decision.reason);
@@ -1602,6 +1663,7 @@ fn percentile(sorted: &[u64], p: f64) -> f64 {
 
 fn fix_acc_to_interface(acc: &InterfaceAcc, name: &str) -> InterfaceReport {
     InterfaceReport {
+        words: acc.words,
         interface: name.to_owned(),
         fix_overall: acc.fix_overall.finish(),
         fix_en_to_ru: acc.fix_en_to_ru.finish(),
@@ -1824,7 +1886,8 @@ fn replay_words(
 ) -> Result<Decision, String> {
     let mut prefix = String::new();
     let mut last_edit = None;
-    for chunk in input.split_inclusive(char::is_whitespace) {
+    let terminated = format!("{input} ");
+    for chunk in terminated.split_inclusive(char::is_whitespace) {
         prefix.push_str(chunk);
         let start = Instant::now();
         let decision = smart::decide_online_prefix(&prefix, layout, Mode::Automatic);
@@ -1836,6 +1899,9 @@ fn replay_words(
             prefix = apply_decision(&prefix, &decision)?;
             last_edit = Some(decision);
         }
+    }
+    if prefix.pop() != Some(' ') {
+        return Err("lost online delimiter".into());
     }
     // Score the final text against the original sample, never feed it back into the engine.
     let Some(mut summary) = last_edit else {

@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Russian word forms
         if: matrix.os == 'ubuntu-24.04'
@@ -90,7 +91,26 @@ jobs:
           HASHES
           ./target/release/intentshift-bench --corpus > "$RUNNER_TEMP/corpus.json"
           cat "$RUNNER_TEMP/corpus.json"
-          python3 benchmarks/corpus/check_sentences.py "$RUNNER_TEMP/corpus.json"
+          python3 benchmarks/corpus/check_sentences.py "$RUNNER_TEMP" current
+      - name: Replay physical keys
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          for sha in "$BASE"; do
+            dir="$RUNNER_TEMP/$sha"
+            mkdir "$dir"
+            git archive "$sha" | tar -x -C "$dir"
+            cp benchmarks/cli/src/{main,corpus}.rs "$dir/benchmarks/cli/src/"
+            (
+              cd "$dir"
+              GIT_SHA="$sha" cargo build --release --locked -p intentshift-bench
+              ./target/release/intentshift-bench --corpus > corpus.json
+              ./target/release/intentshift-bench --seed 42 --samples 4000 --json report.json
+            )
+            python3 benchmarks/corpus/check_sentences.py "$dir" "$sha"
+          done
+          python3 benchmarks/corpus/check_sentences.py "$RUNNER_TEMP" head "$RUNNER_TEMP/$BASE"
 
   windows-native:
     name: Windows native adapter fixture
