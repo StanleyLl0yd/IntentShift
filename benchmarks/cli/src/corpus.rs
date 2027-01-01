@@ -164,6 +164,9 @@ fn measure(
         {
             only_punctuation += 1;
         }
+        if target == LayoutId::RuJcuken && results[1] != text && results[1] != wrong {
+            eprintln!("MIXED {id}");
+        }
         let clean = evaluate(text, target)?;
         for (i, counter) in counts.iter_mut().enumerate() {
             counter.score(text, &wrong, &results[i], &clean[i])?;

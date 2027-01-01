@@ -574,6 +574,11 @@ impl<'a> Planner<'a> {
                 && !dict::is_tech(&word.to_lowercase())
             {
                 words.push((start, end, word));
+            } else if word.is_ascii() && !dict::is_tech(&word.to_lowercase()) {
+                let key = word.trim_end_matches(['/', '&', '?']);
+                if dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase()) {
+                    return None;
+                }
             }
         }
         if words.len() == 1 && slice.contains('`') {
