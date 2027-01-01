@@ -172,6 +172,9 @@ fn inflected_pair(left: &str, right: &str) -> bool {
     }
     let verb = layout::convert(right, Direction::UsToRu);
     if let Some(bare) = right.strip_suffix('.') {
+        if left.len() <= 3 && !left.contains(['a', 'e', 'i', 'o', 'u', 'y']) {
+            return false;
+        }
         // A real sentence stop must not inflate evidence against the source word.
         let margin = ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, bare);
         if dict::is_ru(&layout::convert(bare, Direction::UsToRu))
@@ -723,6 +726,7 @@ impl<'a> Planner<'a> {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
                     if !dict::is_en(&mapped)
+                        && !mapped.bytes().nth(1).is_some_and(|b| b"aeiou".contains(&b))
                         && word.chars().all(char::is_lowercase)
                         && word
                             .matches(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
