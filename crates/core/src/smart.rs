@@ -156,7 +156,11 @@ fn physical_comma(body: &str, index: usize) -> bool {
         && left.is_ascii()
         && !dict::is_en(&left.to_ascii_lowercase())
         && (dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
-            || ambiguous_word(left))
+            || ambiguous_word(left)
+            || (left.bytes().all(|b| b.is_ascii_lowercase())
+                && right
+                    .trim_start()
+                    .starts_with(|c: char| c.is_ascii_lowercase())))
 }
 
 fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
@@ -245,6 +249,15 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
+    if body[..boundary].ends_with('?')
+        && body.ends_with(['/', '&'])
+        && let Some(left) = body[..boundary - 1].split_whitespace().next_back()
+        && left.is_ascii()
+        && !dict::is_en(&left.to_ascii_lowercase())
+        && !left.starts_with(|c: char| c.is_ascii_uppercase())
+    {
+        return None;
+    }
     if body[..boundary].ends_with('.') {
         let mut previous = body[..boundary - 1].split_whitespace().rev();
         let before = previous.next()?;
