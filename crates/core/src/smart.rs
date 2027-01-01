@@ -196,22 +196,55 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
             1
         };
         let mut mapped = layout::convert(word, Direction::UsToRu).to_lowercase();
+        let multi = body.contains(char::is_whitespace);
         for count in 1..=dots {
             mapped.push('ю');
             if dict::is_ru(&mapped) {
+                if multi && dots == 1 && prefix.ends_with('.') {
+                    return None;
+                }
                 end = body.len() + count;
             }
+        }
+        if multi && &prefix[end..] == ".." {
+            return None;
         }
     }
     let boundary = body
         .char_indices()
-        .filter(|(_, c)| matches!(c, '.' | '!' | '?' | '\n'))
+        .filter(|&(i, c)| {
+            if c != '.' {
+                return matches!(c, '!' | '?' | '\n');
+            }
+            if !body[i + 1..].starts_with(char::is_whitespace) {
+                return false;
+            }
+            let word = body[..=i]
+                .split_whitespace()
+                .next_back()
+                .unwrap_or_default();
+            !word.is_ascii()
+                || !dict::is_ru(&layout::convert(word, Direction::UsToRu).to_lowercase())
+        })
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
-    if frag[..boundary].ends_with('.') && body[boundary..].starts_with(|c: char| !c.is_whitespace())
-    {
-        return None;
+    if body[..boundary].ends_with('.') {
+        let mut previous = body[..boundary - 1].split_whitespace().rev();
+        let before = previous.next()?;
+        if let Some(left) = previous.next()
+            && left.is_ascii()
+            && !dict::is_en(&left.to_ascii_lowercase())
+            && dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
+        {
+            return None;
+        }
+        if before.is_ascii()
+            && !dict::is_en(&before.to_ascii_lowercase())
+            && !dict::is_ru(&layout::convert(before, Direction::UsToRu).to_lowercase())
+        {
+            return None;
+        }
     }
     trim(boundary, end)
 }
@@ -227,7 +260,7 @@ struct Planner<'a> {
 
 impl<'a> Planner<'a> {
     fn run(&self, slice: &str) -> Decision {
-        let tokens = tokenize(slice);
+        let tokens = tokenize(slice, self.online);
         if tokens.is_empty() {
             if !self.spans.is_empty() {
                 return Decision::keep(ReasonCode::ProtectedFragment, 0.0);
@@ -252,6 +285,30 @@ impl<'a> Planner<'a> {
             if prot || tech_mask[i] {
                 has_protected_or_tech = true;
             }
+        }
+
+        if self.manual
+            && (slice.is_ascii() || script_of(slice) == Script::Latin)
+            && slice.split_whitespace().nth(1).is_some()
+        {
+            let range = Range {
+                start: self.base,
+                end: self.base + slice.len(),
+            };
+            if has_protected_or_tech || protect::overlaps_protected(range, self.spans) {
+                return Decision::keep(ReasonCode::ProtectedFragmentMixed, 0.0);
+            }
+            let Some(replacement) = russian_phrase(slice) else {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            };
+            return Decision::replace(
+                range,
+                slice.to_owned(),
+                replacement,
+                NextLayout::Switch(LayoutId::RuJcuken),
+                0.8,
+                ReasonCode::ManualSmartSelection,
+            );
         }
 
         let mut proposals: Vec<Proposal> = Vec::with_capacity(n);
@@ -995,6 +1052,69 @@ fn is_mapped_letter_punct(c: char) -> bool {
 
 const LETTER_KEYS: &str = "[]{};:,<>`~'\"";
 
+// Score complete keyboard words, including punctuation keys, before any edit.
+fn russian_phrase(slice: &str) -> Option<String> {
+    let mut result = String::new();
+    let mut words = 0;
+    let mut evidence = 0;
+    let mut strong = false;
+    for quote in ['"', '\''] {
+        let paired = slice.matches(quote).count() > 1;
+        if paired && slice.split_whitespace().any(|w| w.ends_with(quote)) {
+            return None;
+        }
+    }
+    let body = slice.strip_suffix('/').unwrap_or(slice);
+    for piece in body.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        if word.is_empty() {
+            result.push_str(piece);
+            continue;
+        }
+        let lower = word.to_ascii_lowercase();
+        if dict::is_tech(&lower)
+            || !word
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c))
+        {
+            return None;
+        }
+        let mut mapped = layout::convert(word, Direction::UsToRu);
+        let mut mark = None;
+        if word.ends_with([',', ':']) && !slice.ends_with('/') {
+            let last = mapped.pop()?;
+            let bare = dict::is_ru(&mapped.to_lowercase());
+            let full = dict::is_ru(&format!("{mapped}{last}").to_lowercase());
+            if bare == full {
+                return None;
+            }
+            if bare {
+                mark = word.chars().next_back();
+            } else {
+                mapped.push(last);
+            }
+        }
+        let key = mapped.to_lowercase();
+        let exact = dict::is_ru(&key);
+        let stem = lower.trim_matches(|c: char| !c.is_ascii_alphabetic());
+        if !exact && (dict::is_en(stem) || dict::is_tech(stem)) {
+            return None;
+        }
+        if exact || morph::lookup(Language::Ru, &key).is_some() {
+            evidence += 1;
+            strong |= exact && word.len() > 1 && !dict::is_en(&lower);
+        }
+        words += 1;
+        result.push_str(&mapped);
+        result.extend(mark);
+        result.push_str(&piece[word.len()..]);
+    }
+    if slice.ends_with('/') {
+        result.push('.');
+    }
+    (strong && evidence * 2 >= words).then_some(result)
+}
+
 fn yo_context(slice: &str) -> bool {
     slice.contains(['`', '~'])
         && slice.split_whitespace().all(|word| {
@@ -1008,7 +1128,7 @@ fn yo_context(slice: &str) -> bool {
 }
 
 fn mapped_word(word: &str, allow_yo: bool) -> bool {
-    if !word.is_ascii() || (word.len() < 4 && !word.contains(['`', '~'])) {
+    if !word.is_ascii() || word.len() < 2 {
         return false;
     }
     let mut punctuation = false;
@@ -1043,7 +1163,7 @@ fn ambiguous_word(word: &str) -> bool {
             .all(|c| c.is_ascii_alphabetic() || c == '.' || LETTER_KEYS.contains(c))
 }
 
-fn tokenize(s: &str) -> Vec<Token> {
+fn tokenize(s: &str, online: bool) -> Vec<Token> {
     let allow_yo = yo_context(s);
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = Vec::new();
@@ -1055,7 +1175,11 @@ fn tokenize(s: &str) -> Vec<Token> {
         if !c.is_whitespace() && (i == 0 || chars[i - 1].1.is_whitespace()) {
             let word = s[start..].split_whitespace().next().unwrap_or_default();
             let candidate = word.trim_end_matches(['!', '?']);
-            let exact = mapped_word(candidate, allow_yo);
+            let exact = mapped_word(candidate, allow_yo)
+                && (!online
+                    || candidate.len() >= 4
+                    || candidate.contains(['`', '~'])
+                    || script_of(&s[..start]) == Script::Cyrillic);
             let unit = if exact {
                 candidate
             } else {
