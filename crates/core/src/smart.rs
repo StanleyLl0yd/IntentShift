@@ -146,6 +146,19 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
     planner.run(prefix)
 }
 
+fn physical_comma(body: &str, index: usize) -> bool {
+    let right = &body[index + 1..];
+    if !right.starts_with(char::is_whitespace) || !right.ends_with(['/', '&']) {
+        return false;
+    }
+    let left = body[..index].split_whitespace().next_back().unwrap_or("");
+    !left.is_empty()
+        && left.is_ascii()
+        && !dict::is_en(&left.to_ascii_lowercase())
+        && (dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
+            || ambiguous_word(left))
+}
+
 fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     let frag = input.fragment;
     let trim = |s: usize, e: usize| -> Option<(usize, usize)> {
@@ -213,6 +226,9 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     let boundary = body
         .char_indices()
         .filter(|&(i, c)| {
+            if c == '?' && physical_comma(body, i) {
+                return false;
+            }
             if c != '.' {
                 return matches!(c, '!' | '?' | '\n');
             }
@@ -229,16 +245,6 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
         .map(|(i, c)| i + c.len_utf8())
         .next_back()
         .unwrap_or(0);
-    // Do not repair just the tail of a likely wrong-layout clause.
-    if body[..boundary].ends_with('?')
-        && body.ends_with('/')
-        && let Some(left) = body[..boundary - 1].split_whitespace().next_back()
-        && left.is_ascii()
-        && !dict::is_en(&left.to_ascii_lowercase())
-        && dict::is_ru(&layout::convert(left, Direction::UsToRu).to_lowercase())
-    {
-        return None;
-    }
     if body[..boundary].ends_with('.') {
         let mut previous = body[..boundary - 1].split_whitespace().rev();
         let before = previous.next()?;
@@ -1076,9 +1082,13 @@ fn russian_phrase(slice: &str) -> Option<String> {
             return None;
         }
     }
-    let body = slice.strip_suffix('/').unwrap_or(slice);
+    let body = slice.strip_suffix(['/', '&']).unwrap_or(slice);
     for piece in body.split_inclusive(char::is_whitespace) {
-        let word = piece.trim_end();
+        let token = piece.trim_end();
+        let word = token.strip_suffix('?').unwrap_or(token);
+        if word.is_empty() && !token.is_empty() {
+            return None;
+        }
         if word.is_empty() {
             result.push_str(piece);
             continue;
@@ -1093,7 +1103,7 @@ fn russian_phrase(slice: &str) -> Option<String> {
         }
         let mut mapped = layout::convert(word, Direction::UsToRu);
         let mut mark = None;
-        if word.ends_with([',', ':']) && !slice.ends_with('/') {
+        if word.ends_with([',', ':']) && !slice.ends_with(['/', '&']) {
             let last = mapped.pop()?;
             let bare = dict::is_ru(&mapped.to_lowercase());
             let full = dict::is_ru(&format!("{mapped}{last}").to_lowercase());
@@ -1121,13 +1131,18 @@ fn russian_phrase(slice: &str) -> Option<String> {
         words += 1;
         result.push_str(&mapped);
         result.extend(mark);
-        result.push_str(&piece[word.len()..]);
+        if word != token {
+            result.push(',');
+        }
+        result.push_str(&piece[token.len()..]);
     }
     if slice.ends_with('/') {
         result.push('.');
+    } else if slice.ends_with('&') {
+        result.push('?');
     }
     // A physical period and a letter on a punctuation key corroborate a short anchor.
-    let physical = slice.ends_with('/') && anchors > 0 && (strong || letter_key);
+    let physical = slice.ends_with(['/', '&']) && anchors > 0 && (strong || letter_key);
     (physical || (strong && (anchors >= 2 || evidence * 2 >= words))).then_some(result)
 }
 
