@@ -134,6 +134,10 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
         return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
     }
     let tentative_last = !prefix.chars().last().is_some_and(|c| c.is_whitespace());
+    let line = prefix.rsplit(['\n', '\r']).next().unwrap_or_default();
+    if line.split_whitespace().any(|word| word == "=") {
+        return Decision::keep(ReasonCode::ProtectedFragment, 0.0);
+    }
     let spans = protect::detect_protected(prefix);
     let planner = Planner {
         base: 0,
@@ -144,6 +148,57 @@ pub fn decide_online_prefix(prefix: &str, current_layout: LayoutId, mode: Mode) 
         tentative_last,
     };
     planner.run(prefix)
+}
+
+fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> {
+    let end = prefix.trim_end();
+    if !end.ends_with(['/', '&']) {
+        return None;
+    }
+    let line = end.rsplit(['\n', '\r', '!']).next()?.trim_start();
+    if line.len() > 512 || line.contains(". ") || line.contains("/ ") {
+        return None;
+    }
+    let start = line
+        .match_indices('?')
+        .rev()
+        .find(|&(i, _)| !physical_comma(line, i))
+        .map_or(0, |(i, _)| i + 1);
+    let line = line[start..].trim_start();
+    let range = Range {
+        start: end.len() - line.len(),
+        end: end.len(),
+    };
+    if protect::overlaps_protected(range, spans) {
+        return None;
+    }
+    // Recover keys for words already corrected by previous prefix decisions.
+    let mut keys = String::with_capacity(line.len());
+    for c in line.chars() {
+        if c.is_ascii() {
+            keys.push(c);
+        } else {
+            keys.push(layout::map_char(c, Direction::RuToEn)?);
+        }
+    }
+    let last = keys[..keys.len() - 1].split_whitespace().next_back()?;
+    if last.len() < 2 || !line.chars().any(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let tail = &line[..line.len() - 1];
+    let known = dict::is_ru(&layout::convert(last, Direction::UsToRu).to_lowercase());
+    if !known && !tail.split_whitespace().any(ambiguous_word) {
+        return None;
+    }
+    let replacement = russian_phrase(&keys)?;
+    Some(Decision::replace(
+        range,
+        line.to_owned(),
+        replacement,
+        NextLayout::Switch(LayoutId::RuJcuken),
+        0.8,
+        ReasonCode::NeighborContextSupport,
+    ))
 }
 
 fn physical_comma(body: &str, index: usize) -> bool {
@@ -314,6 +369,15 @@ impl<'a> Planner<'a> {
             if prot || tech_mask[i] {
                 has_protected_or_tech = true;
             }
+        }
+
+        if self.online
+            && !self.tentative_last
+            && self.mode != Mode::Cautious
+            && !has_protected_or_tech
+            && let Some(decision) = completed_russian(slice, self.spans)
+        {
+            return decision;
         }
 
         if self.manual
