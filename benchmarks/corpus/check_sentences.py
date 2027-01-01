@@ -4,7 +4,13 @@ import json
 import sys
 from pathlib import Path
 
-baseline = json.loads(Path(__file__).with_name("sentences.json").read_text(encoding="utf-8"))
+
+def load(name):
+    return json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+
+
+baseline = load("sentences.json")
+limits = load("sentence_limits.json")
 current = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 errors = []
 for language in ("ru", "en"):
@@ -21,7 +27,9 @@ for language in ("ru", "en"):
             ("clean_words", row["false_positives"]),
         ):
             limit = ref[key]
-            if actual["total"] != limit["total"] or actual["count"] > limit["count"]:
-                errors.append(f"{prefix}/{key}: {actual['count']} vs {limit['count']}")
+            latest = limits[language][mode][key]
+            maximum = min(limit["count"], latest["count"])
+            if actual["total"] != limit["total"] or actual["count"] > maximum:
+                errors.append(f"{prefix}/{key}: {actual['count']} vs {maximum}")
 if errors:
     sys.exit("\n".join(errors))
