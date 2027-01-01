@@ -353,7 +353,8 @@ fn english_physical_marks() {
         let typed = convert(expected, Direction::UsToRu);
         assert_eq!(correct(&typed, &typed), expected);
     }
-    for text in ["Да, я могу.", "Нет, спасибо.", "Ты его знаешь?", "Why not?"] {
+    for text in ["Да, я могу.", "Нет, спасибо.", "Ты его знаешь?", "Why not?"]
+    {
         assert_eq!(correct(text, text), text);
     }
 }
