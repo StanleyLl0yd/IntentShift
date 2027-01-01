@@ -113,3 +113,10 @@ pub fn score(lang: Language, word_lower: &str) -> f64 {
         Language::Ru => models().ru.score(word_lower),
     }
 }
+
+pub fn unseen_english_pair(word: &str) -> bool {
+    let counts = &models().en.counts[0];
+    word.as_bytes()
+        .windows(2)
+        .any(|w| !counts.contains_key(&fnv(&[char::from(w[0]), char::from(w[1])], 2)))
+}

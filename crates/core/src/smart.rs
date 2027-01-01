@@ -154,11 +154,56 @@ fn has_russian_vowel(word: &str) -> bool {
     word.contains(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
 }
 
-fn supported_pair(slice: &str) -> bool {
-    let mut words = slice.split_whitespace();
-    let (Some(left), Some(right), None) = (words.next(), words.next(), words.next()) else {
+fn inflected_pair(left: &str, right: &str) -> bool {
+    if left.len() < 2
+        || !left.bytes().all(|b| b.is_ascii_lowercase())
+        || (dict::is_en(left) && left.len() != 2)
+        || right.len() < 4
+        || right.matches([',', '.', ';']).count() > 1
+        || !right
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b",.;".contains(&b))
+    {
+        return false;
+    }
+    let stem = right.trim_matches([',', '.', ';']);
+    if stem.len() < 3 || dict::is_en(stem) || dict::is_tech(stem) {
+        return false;
+    }
+    let verb = layout::convert(right, Direction::UsToRu);
+    if let Some(bare) = right.strip_suffix('.') {
+        // A real sentence stop must not inflate evidence against the source word.
+        let margin = ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, bare);
+        if dict::is_ru(&layout::convert(bare, Direction::UsToRu))
+            || (!dict::is_ru(&verb) && margin < 3.0 * NGRAM_MARGIN_AUTO)
+        {
+            return false;
+        }
+    }
+    if !(verb.ends_with(['у', 'ю']) || verb.ends_with("усь") || verb.ends_with("юсь"))
+        || !ngrams::unseen_english_pair(right)
+        || ngrams::score(Language::Ru, &verb) - ngrams::score(Language::En, right)
+            < NGRAM_MARGIN_AUTO
+    {
+        return false;
+    }
+    let first = layout::convert(left, Direction::UsToRu);
+    has_russian_vowel(&first)
+        && (left.len() <= 3
+            || ngrams::score(Language::Ru, &first) - ngrams::score(Language::En, left)
+                >= NGRAM_MARGIN_AUTO)
+}
+
+fn supported_pair(slice: &str, online: bool) -> bool {
+    let Some((left, right)) = slice.trim().split_once(' ') else {
         return false;
     };
+    if online && right.starts_with(',') && script_of(left) == Script::Cyrillic {
+        return inflected_pair(&layout::convert(left, Direction::RuToEn), right);
+    }
+    if inflected_pair(left, right) {
+        return true;
+    }
     let mut strong = false;
     for word in [left, right] {
         if word.len() < 2 || !word.bytes().all(|b| b.is_ascii_lowercase()) || dict::is_en(word) {
@@ -183,10 +228,13 @@ fn supported_pair(slice: &str) -> bool {
 
 fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> {
     let end = prefix.trim_end();
-    if !end.ends_with(['/', '&']) {
+    if !end.ends_with(['/', '&', '!']) {
         return None;
     }
-    let line = end.rsplit(['\n', '\r', '!']).next()?.trim_start();
+    let start = end[..end.len() - 1]
+        .rfind(['\n', '\r', '!'])
+        .map_or(0, |i| i + 1);
+    let line = end[start..].trim_start();
     if line.len() > 512 || line.contains("/ ") {
         return None;
     }
@@ -202,8 +250,18 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
                 return true;
             }
             if c == '.' {
-                let key = layout::convert(left, Direction::UsToRu).to_lowercase();
-                return !dict::is_ru(&format!("{key}ю"));
+                let source = left.to_ascii_lowercase();
+                let stem = layout::convert(&source, Direction::UsToRu);
+                let full = format!("{stem}ю");
+                if dict::is_ru(&full) {
+                    return false;
+                }
+                return source.len() < 3
+                    || dict::is_ru(&stem)
+                    || dict::is_tech(&source)
+                    || !has_russian_vowel(&stem)
+                    || ngrams::score(Language::Ru, &full) - ngrams::score(Language::En, &source)
+                        < NGRAM_MARGIN_AUTO;
             }
             let continuation = left.bytes().all(|b| b.is_ascii_lowercase())
                 && line[i + 1..]
@@ -236,7 +294,22 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
     let tail = &line[..line.len() - 1];
     let known = dict::is_ru(&layout::convert(last, Direction::UsToRu).to_lowercase());
     let support = tail.split_whitespace().filter(|w| dict::is_ru(w)).count();
-    if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
+    if keys.ends_with('!') {
+        // Unlike physical period and question keys, ! supplies no layout evidence.
+        let direct = tail.split_whitespace().any(|w| {
+            let word = w.trim_end_matches('?').to_ascii_lowercase();
+            word.is_ascii()
+                && word.len() > 1
+                && !dict::is_en(&word)
+                && dict::is_ru(&layout::convert(&word, Direction::UsToRu))
+        });
+        let source = last.to_ascii_lowercase();
+        let target = layout::convert(&source, Direction::UsToRu);
+        let margin = ngrams::score(Language::Ru, &target) - ngrams::score(Language::En, &source);
+        if !direct && (support < 2 || (!known && margin < NGRAM_MARGIN_AUTO)) {
+            return None;
+        }
+    } else if !known && support < 2 && !tail.split_whitespace().any(ambiguous_word) {
         // A physical comma can leave strong words unconverted until completion.
         if !keys.contains("? ") {
             return None;
@@ -255,9 +328,22 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
             return None;
         }
     }
-    let replacement = if keys.contains(['—', '–']) {
-        // Score across typographic dashes without changing the separators.
-        russian_phrase(&keys.replace(['—', '–'], " "))?;
+    let replacement = if keys.contains(['—', '–', '!', '-']) {
+        let body = keys.strip_suffix('!').unwrap_or(&keys);
+        // Do not split flags or identifiers to manufacture evidence.
+        for word in body.split_whitespace().filter(|w| w.contains('-')) {
+            let (left, right) = word.trim_end_matches('?').split_once('-')?;
+            for part in [left, right] {
+                let key = part.to_ascii_lowercase();
+                if dict::is_en(&key)
+                    || dict::is_tech(&key)
+                    || !dict::is_ru(&layout::convert(&key, Direction::UsToRu))
+                {
+                    return None;
+                }
+            }
+        }
+        russian_phrase(&body.replace(['—', '–', '-'], " "))?;
         layout::convert(&keys, Direction::UsToRu)
     } else {
         russian_phrase(&keys)?
@@ -274,7 +360,7 @@ fn completed_russian(prefix: &str, spans: &[ProtectedSpan]) -> Option<Decision> 
 
 fn physical_comma(body: &str, index: usize) -> bool {
     let right = &body[index + 1..];
-    if !right.starts_with(char::is_whitespace) || !right.ends_with(['/', '&']) {
+    if !right.starts_with(char::is_whitespace) || !right.ends_with(['/', '&', '!']) {
         return false;
     }
     let left = body[..index].split_whitespace().next_back().unwrap_or("");
@@ -325,6 +411,10 @@ fn manual_scope(input: &ManualInput<'_>) -> Option<(usize, usize)> {
     }
     let cursor = utf16_to_utf8_index(frag, input.cursor_utf16)?;
     let prefix = frag[..cursor].trim_end();
+    // Resolve a letter on the period key before trimming sentence punctuation.
+    if prefix.ends_with('.') && supported_pair(prefix, false) {
+        return trim(0, prefix.len());
+    }
     let body = prefix.trim_end_matches(['.', '!', '?']);
     let mut end = body.len();
     // Prefer the longest dictionary ending (юю before ю), preserving punctuation.
@@ -528,7 +618,7 @@ impl<'a> Planner<'a> {
         if self.mode == Mode::Automatic
             && !self.tentative_last
             && !has_protected_or_tech
-            && supported_pair(slice)
+            && supported_pair(slice, self.online)
         {
             let range = Range {
                 start: self.base,
@@ -628,6 +718,21 @@ impl<'a> Planner<'a> {
             let syntax = compact_id
                 || (short_pair && implausible && script_of(slice) == Script::Cyrillic)
                 || slice.contains(['=', '(', ')', '/']);
+            if n == 2 && short_pair && script_of(slice) == Script::Cyrillic && !anchored {
+                for (token, proposal) in tokens.iter().zip(&mut proposals) {
+                    let word = &slice[token.start..token.end];
+                    let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
+                    if !dict::is_en(&mapped)
+                        && word.chars().all(char::is_lowercase)
+                        && word
+                            .matches(['а', 'е', 'ё', 'и', 'о', 'у', 'ы', 'э', 'ю', 'я'])
+                            .count()
+                            > 1
+                    {
+                        *proposal = Proposal::keep(ReasonCode::ShortAmbiguousToken);
+                    }
+                }
+            }
             if !anchored && (syntax || (!mixed && !context)) {
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];
