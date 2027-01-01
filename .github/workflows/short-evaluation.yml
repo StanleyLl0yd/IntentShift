@@ -1,0 +1,28 @@
+name: Isolated layout evaluation
+on:
+  push:
+    branches: [experiment/short-cc0-wordfreq-current]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Evaluate fixed samples without publishing text
+        run: |
+          work="$RUNNER_TEMP/wordfreq"
+          mkdir "$work"
+          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$work/cc0"
+          python3 -m pip install --only-binary=:all: --no-deps --target "$work/lib" msgpack==1.1.1
+          for lang in ru en; do
+            file="large_${lang}.msgpack.gz"
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+              "https://raw.githubusercontent.com/rspeer/wordfreq/05bb72ed0b15bd76017456218eeac9fa845e4283/wordfreq/data/$file" -o "$work/$file"
+          done
+          PYTHONPATH="$work/lib" python3 benchmarks/wordfreq/prepare.py "$work" --vocabulary-only
+          python3 benchmarks/wordfreq/current.py "$work"
