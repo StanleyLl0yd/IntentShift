@@ -371,6 +371,49 @@ impl<'a> Planner<'a> {
             }
         }
 
+        if !self.manual
+            && !self.online
+            && self.mode == Mode::Automatic
+            && script_of(slice) == Script::Latin
+            && slice.trim_end().ends_with(['/', '&', '!'])
+            && slice.split_whitespace().nth(1).is_some()
+        {
+            let range = Range {
+                start: self.base,
+                end: self.base + slice.len(),
+            };
+            if has_protected_or_tech || protect::overlaps_protected(range, self.spans) {
+                return Decision::keep(ReasonCode::ProtectedFragmentMixed, 0.0);
+            }
+            let body = slice.trim();
+            let phrase = body.strip_suffix('!').unwrap_or(body);
+            let evidence = phrase.replace(['«', '»', '—', '–', '-', '^', '
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            }
+            return Decision::replace(
+                range,
+                slice.to_owned(),
+                layout::convert(slice, Direction::UsToRu),
+                NextLayout::Switch(LayoutId::RuJcuken),
+                0.8,
+                ReasonCode::NeighborContextSupport,
+            );
+        }
+
+], " ");
+            if russian_phrase(evidence.trim()).is_none() {
+                return Decision::keep(ReasonCode::NoEvidenceAbstain, 0.0);
+            }
+            return Decision::replace(
+                range,
+                slice.to_owned(),
+                layout::convert(slice, Direction::UsToRu),
+                NextLayout::Switch(LayoutId::RuJcuken),
+                0.8,
+                ReasonCode::NeighborContextSupport,
+            );
+        }
+
         if self.manual
             && has_protected_or_tech
             && let Some(decision) = self.manual_prose(slice, &tokens, &tech_mask)
