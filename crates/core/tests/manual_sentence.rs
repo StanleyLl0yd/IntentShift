@@ -258,14 +258,7 @@ fn manual_uses_layout_evidence_for_unknown_words() {
         let typed = convert(expected, Direction::RuToEn);
         assert_eq!(correct(&typed, &typed), expected);
     }
-    for input in [
-        "abc def/",
-        "I want bread.",
-        "ghbdtn https://example.org [kt,/",
-        "ghbdtn C:\\tmp\\file.txt [kt,/",
-        "ghbdtn `let x = 1` [kt,/",
-        "ghbdtn API [kt,/",
-    ] {
+    for input in ["abc def/", "I want bread."] {
         assert_eq!(correct(input, input), input);
     }
 }
@@ -357,4 +350,45 @@ fn english_physical_marks() {
     {
         assert_eq!(correct(text, text), text);
     }
+}
+
+#[test]
+fn protected_bytes_survive_manual_conversion() {
+    for protected in [
+        "https://example.org",
+        "C:\\tmp\\file.txt",
+        "report.docx",
+        "--verbose",
+        "API",
+        "Windows Update",
+        "`let x = 1`",
+    ] {
+        for (typed, expected) in [
+            (
+                format!("{protected} ghbdtn vbh"),
+                format!("{protected} привет мир"),
+            ),
+            (
+                format!("ghbdtn  {protected}\t[kt,/"),
+                format!("привет  {protected}\tхлеб."),
+            ),
+            (
+                format!("ghbdtn vbh {protected}"),
+                format!("привет мир {protected}"),
+            ),
+        ] {
+            assert_eq!(correct(&typed, &typed), expected);
+            assert_eq!(correct(&expected, &expected), expected);
+        }
+    }
+}
+
+#[test]
+fn embedded_command_name_does_not_split_a_layout_word() {
+    use intentshift_core::layout::{Direction, convert};
+
+    let sentence = "Что важнее: хлеб или вода?";
+    let typed = convert(sentence, Direction::RuToEn);
+    let output = correct(&typed, &typed);
+    assert!(output == sentence || output == typed);
 }

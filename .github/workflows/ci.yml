@@ -76,6 +76,10 @@ jobs:
           for mode in report["interfaces"]:
               for key in ("fix_overall", "keep_overall"):
                   print(mode["interface"], key, json.dumps(mode[key]))
+              if mode["interface"] == "manual":
+                  fix = mode["fix_overall"]
+                  if fix["protected_violations"] or fix["total"] != 2093 or fix["correct"] < 2047:
+                      sys.exit("Manual synthetic regression against 3bbc2db")
               if mode["fix_overall"]["total"] + mode["keep_overall"]["total"] != 4000:
                   sys.exit("Incomplete synthetic sample")
           if report["curated"]["failed"] or report["session_controller"]["failed"]:

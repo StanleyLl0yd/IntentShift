@@ -371,6 +371,13 @@ impl<'a> Planner<'a> {
             }
         }
 
+        if self.manual
+            && has_protected_or_tech
+            && let Some(decision) = self.manual_prose(slice, &tokens, &tech_mask)
+        {
+            return decision;
+        }
+
         if self.online
             && !self.tentative_last
             && self.mode != Mode::Cautious
@@ -528,6 +535,97 @@ impl<'a> Planner<'a> {
                 .unwrap_or(ReasonCode::LowMarginAbstain)
         };
         Decision::keep(reason, 0.0)
+    }
+
+    fn manual_prose(&self, slice: &str, tokens: &[Token], tech: &[bool]) -> Option<Decision> {
+        // A backtick can also be the Russian letter yo.
+        if let Some((before, rest)) = slice.split_once('`') {
+            let (code, after) = rest.split_once('`')?;
+            if !before.ends_with(char::is_whitespace) && !before.is_empty()
+                || !after.starts_with(char::is_whitespace) && !after.is_empty()
+                || after.contains('`')
+                || code.starts_with(char::is_whitespace)
+                || code.ends_with(char::is_whitespace)
+                || slice
+                    .split_whitespace()
+                    .any(|w| w.contains('`') && mapped_word(w, true))
+            {
+                return None;
+            }
+        }
+        let mut words = Vec::new();
+        let mut offset = 0;
+        for piece in slice.split_inclusive(char::is_whitespace) {
+            let word = piece.trim_end();
+            let start = offset;
+            offset += piece.len();
+            if word.is_empty() {
+                continue;
+            }
+            let end = start + word.len();
+            let range = Range {
+                start: self.base + start,
+                end: self.base + end,
+            };
+            let first = tokens.partition_point(|t| t.end <= start);
+            let last = tokens.partition_point(|t| t.start < end);
+            let protected = protect::overlaps_protected(range, self.spans);
+            let technical = tech[first..last].contains(&true);
+            let term = dict::is_tech(&word.to_lowercase());
+            if !protected && !technical && !term {
+                words.push((start, end, word));
+            } else if word.is_ascii() && !term {
+                // An acronym or an inferred filename can itself be wrong-layout prose.
+                let key = word.trim_end_matches(['/', '&', '?']);
+                let inferred_file = key.rsplit_once('.').is_some_and(|(stem, ext)| {
+                    stem.bytes().all(|b| b.is_ascii_alphabetic())
+                        && ext.len() >= 5
+                        && !protect::COMMON_FILE_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+                });
+                if inferred_file
+                    || (!protected && technical && key.chars().any(|c| LETTER_KEYS.contains(c)))
+                    || key.bytes().all(|b| b.is_ascii_uppercase())
+                    || dict::is_ru(&layout::convert(key, Direction::UsToRu).to_lowercase())
+                {
+                    return None;
+                }
+            }
+        }
+        if words.len() == 1 && slice.contains('`') {
+            return None;
+        }
+        let start = words.first()?.0;
+        let end = words.last()?.1;
+        let prose = words.iter().map(|w| w.2).collect::<Vec<_>>().join(" ");
+        let (converted, layout) = if prose.is_ascii() {
+            (russian_phrase(&prose)?, LayoutId::RuJcuken)
+        } else {
+            (english_phrase(&prose)?, LayoutId::UsQwerty)
+        };
+
+        // Copy every intervening byte directly from the original text.
+        let mut output = String::new();
+        let mut cursor = start;
+        let mut mapped = converted.split_whitespace();
+        for (from, to, _) in words {
+            output.push_str(&slice[cursor..from]);
+            output.push_str(mapped.next()?);
+            cursor = to;
+        }
+        if mapped.next().is_some() {
+            return None;
+        }
+        Some(Decision::replace(
+            Range {
+                start: self.base + start,
+                end: self.base + end,
+            },
+            slice[start..end].to_owned(),
+            output,
+            NextLayout::Switch(layout),
+            0.8,
+            ReasonCode::ManualSmartSelection,
+        ))
     }
 
     fn finish_manual(
