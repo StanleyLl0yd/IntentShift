@@ -548,7 +548,7 @@ impl<'a> Planner<'a> {
                 || code.ends_with(char::is_whitespace)
                 || slice
                     .split_whitespace()
-                    .any(|w| w.starts_with('`') && mapped_word(w, true))
+                    .any(|w| w.contains('`') && mapped_word(w, true))
             {
                 return None;
             }
