@@ -750,11 +750,15 @@ impl<'a> Planner<'a> {
                 || (short_pair && implausible && script_of(slice) == Script::Cyrillic)
                 || slice.contains(['=', '(', ')', '/']);
             if n == 2 && short_pair && script_of(slice) == Script::Cyrillic && !anchored {
+                let full_pair = context
+                    && tokens
+                        .iter()
+                        .all(|t| slice[t.start..t.end].chars().count() == 3);
                 for (token, proposal) in tokens.iter().zip(&mut proposals) {
                     let word = &slice[token.start..token.end];
                     let mapped = layout::convert(word, Direction::RuToEn).to_ascii_lowercase();
                     let bytes = mapped.as_bytes();
-                    let nucleus = context && bytes.len() == 3 && b"aeiou".contains(&bytes[1]);
+                    let nucleus = full_pair && bytes.len() == 3 && b"aeiou".contains(&bytes[1]);
                     if !dict::is_en(&mapped)
                         && !nucleus
                         && word.chars().all(char::is_lowercase)

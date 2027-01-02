@@ -502,7 +502,7 @@ fn ambiguous_chat_stays_clean_at_every_boundary() {
     use intentshift_core::Mode;
     use intentshift_core::smart::decide_online_prefix;
 
-    for text in ["k8s svc ns pod", "ок ща гляну", "aka vs"] {
+    for text in ["k8s svc ns pod", "ок ща гляну", "aka vs", "ща ага"] {
         assert_eq!(automatic(text), text);
         assert_eq!(correct(text, text), text);
         let mut prefix = String::new();
