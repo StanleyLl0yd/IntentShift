@@ -23,10 +23,4 @@ jobs:
           cd archive
           echo '58198c00ab3edc43bcd4e61773c7a84ad68e815534df7e3b69544573a4a585af  sentences_CC0.csv' > SHA256SUMS
           sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tatoeba-CC0-20270102
-          path: ${{ runner.temp }}/archive/
-          retention-days: 90
-          if-no-files-found: error
       - run: python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"

@@ -81,6 +81,7 @@ for n, form in enumerate(["short","original"],1):
     p.write_text("".join(f"{r[0]}\t{r[n]}\n" for r in rows))
     pins = {"short":"beef6d9d41cda2ce6938f5489583a8c40b5063a49cfe66f3dd18f47864f4c149",
             "original":"6c9653d04c35e7c812737fec4d67218f05f178698d991149c2050fbefd0a8354"}
+    assert digest(p)==pins[form]
     print("SAMPLE", form, digest(p), len(rows), flush=True)
 
 
@@ -136,10 +137,10 @@ for cmd in "ls cp mv rm cd du df ps wc ln sh vi cat git pwd sed awk ssh tar cut 
         controls+=f"en\t{cmd} {arg}\n"
 seen.update(norm(x.split("\t")[1]) for x in controls.splitlines())
 
-if (scripts/"final.py").exists():
-    exec((scripts/"final.py").read_text())
-    sys.exit()
 
+
+for src in [*core.rglob("*.rs"), *tree.glob("benchmarks/cli/src/*.rs")]:
+    seen.update(norm(s) for s in re.findall(r'"([^"\n]{3,160})"',src.read_text()))
 prior={lang:{norm(x.split("\t")[1]) for x in (corpus/(lang+".tsv")).read_text().splitlines()} for lang in groups}
 blind=collections.defaultdict(dict)
 pool=collections.defaultdict(dict)
@@ -157,23 +158,47 @@ for line in cc0.open():
     rank=hashlib.sha256(("IntentShift-linear-v1"+i).encode()).hexdigest()
     item=(rank,s)
     pool[lang][key]=min(pool[lang].get(key,item),item)
-train=""
+train=[]
 long=""
 for lang in groups:
     selected=sorted(blind[lang].values())[:1000]
     pin=hashlib.sha256("".join(f"{i}\t{t}\n" for _,i,t in selected).encode()).hexdigest()
+    assert pin=={"rus":"490a4ce32c1851c4816606874d3cf7e590dfce9dfb1873b87456396c6d45482d","eng":"409859b1e4a80e4b4270d8e3a0014f5bf50d273e331936111d95c2c1bab93bde"}[lang]
     print("BLIND",lang,pin,len(selected))
     long+="".join(f"{lang[:2]}\t{t}\n" for _,i,t in selected)
     seen.update(norm(t) for _,i,t in selected)
-    chosen=sorted(v for k,v in pool[lang].items() if k not in seen)[:30000]
+    strata=collections.defaultdict(list)
+    for k,v in pool[lang].items():
+        if k not in seen and norm(" ".join(v[1].split()[:2])) not in seen:
+            strata[len(v[1].split())].append(v)
+    queues=[sorted(strata[n],reverse=True) for n in range(2,11)]
+    chosen=[]
+    while any(queues) and len(chosen)<30000:
+        for q in queues:
+            if q and len(chosen)<30000:
+                chosen.append(q.pop())
     print("TRAIN",lang,len(chosen),collections.Counter(len(s.split()) for _,s in chosen))
     for _,s in chosen:
         for t in (s,s[:-1].lower()):
-            train+=lang[:2]+"\t"+t+"\n"
+            train.append(lang[:2]+"\t"+t+"\n")
+train="".join(train)
 print("TRAIN_HASH",hashlib.sha256(train.encode()).hexdigest())
-def report(name,binary):
-    for form,data in [("short",dev.splitlines()[:len(rows)]),("original",dev.splitlines()[len(rows):]),("blind",long.splitlines()),("controls",controls.splitlines())]:
-        raw,_,_,span=evaluate(binary,"\n".join(data)+"\n")
-        for lang in ["ru","en"]:
-            print("TABLE",name,form,lang,counts([x for x,line in zip(raw,data) if line.startswith(lang)]),span)
-report("A",variant("A",[0.0]*27,0))
+zero=[0.0]*27
+variant("C",zero,0)
+w=json.loads(run([build("fit")],input=train,text=True,capture_output=True).stdout)
+print("WEIGHTS",json.dumps(w))
+for name in "ABC":
+    binary=variant(name,w)
+    best=None
+    for cut in ([None] if name=="A" else ([0,.25,.5,.75,1,1.5,2,2.5,3,4,5,6,8,12,100] if name=="B" else [-2,0,1,2,3,4,5,6,7,8,10,12,15,20,30,50,1000])):
+        raw,_,_,span=evaluate(binary,dev+controls,cut)
+        n=len(dev.splitlines())
+        fp=sum(sum(x[1::6]) for x in raw)
+        score=sum(sum(y==2 for y in x[::6])+(x[12]==2) for x in raw[:n])
+        print("GRID",name,cut,fp,score,span)
+        if not fp and not span and (not best or score>best[0]): best=(score,cut,raw)
+        if name=="A": best=(score,cut,raw)
+    assert best
+    print("BEST",name,best[1])
+    for lang in ["ru","en"]:
+        print("DEV",name,lang,counts([x for x,line in zip(best[2],dev.splitlines()) if line.startswith(lang)]))
