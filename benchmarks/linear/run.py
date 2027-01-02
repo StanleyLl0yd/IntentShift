@@ -183,6 +183,9 @@ for lang in groups:
             train.append(lang[:2]+"\t"+t+"\n")
 train="".join(train)
 print("TRAIN_HASH",hashlib.sha256(train.encode()).hexdigest())
+if (scripts/"frozen.json").exists():
+    exec((scripts/"validate.py").read_text())
+    sys.exit()
 zero=[0.0]*27
 variant("C",zero,0)
 w=json.loads(run([build("fit")],input=train,text=True,capture_output=True).stdout)

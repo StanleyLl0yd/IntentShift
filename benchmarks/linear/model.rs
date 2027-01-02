@@ -77,11 +77,16 @@ fn evaluate(s:&str)->Decision{
     Decision::replace(range,text.into(),out,NextLayout::Switch(target),0.5,ReasonCode::NgramContextAgreement)
 }
 pub fn decide(i:&SmartInput<'_>)->Decision{
-    if i.active_range.is_some(){return Decision::keep(ReasonCode::SafetyContextBlocked,0.)}
+    if i.mode==Mode::Manual||i.active_range.is_some(){return Decision::keep(ReasonCode::SafetyContextBlocked,0.)}
     evaluate(i.fragment)
 }
 pub fn decide_manual(i:&ManualInput<'_>)->Decision{
     if i.target_range.is_some_and(|r|r.start!=0||r.end!=i.fragment.len())||i.selection_utf16.is_some()||i.cursor_utf16!=i.fragment.encode_utf16().count(){return Decision::keep(ReasonCode::SafetyContextBlocked,0.)}
     evaluate(i.fragment)
 }
-pub fn decide_online_prefix(s:&str,_:LayoutId,_:Mode)->Decision{evaluate(s)}
+pub fn decide_online_prefix(s:&str,_:LayoutId,mode:Mode)->Decision{
+    if mode==Mode::Manual||s.rsplit(['\n','\r']).next().unwrap_or_default().split_whitespace().any(|w|w=="="){
+        return Decision::keep(ReasonCode::ProtectedFragment,0.)
+    }
+    evaluate(s)
+}

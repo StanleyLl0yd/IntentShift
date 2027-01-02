@@ -2,7 +2,7 @@ name: Linear evaluation
 on:
   push:
     branches: [experiment/compact-linear-context]
-    paths: ['.github/workflows/linear.yml','benchmarks/linear/compile.py','benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/final.py']
+    paths: ['.github/workflows/linear.yml','benchmarks/linear/compile.py','benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/validate.py','benchmarks/linear/frozen.json']
 permissions:
   contents: read
 jobs:
