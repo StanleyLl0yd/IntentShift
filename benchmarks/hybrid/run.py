@@ -52,14 +52,24 @@ for i,row in enumerate(matrix,1):
     g,s=row.split("\t")
     if s in known:print("DUPLICATE",i)
     add("new-"+g,i,"ru" if re.search("[а-яёА-ЯЁ]",s) else "en",s,("clean",))
+known.update(row.split("\t")[1] for row in matrix)
+extra=(folder/"extra.tsv").read_text().splitlines()
+assert len(extra)==32
+for i,row in enumerate(extra,1):
+    g,s=row.split("\t")
+    assert s not in known
+    known.add(s)
+    add("extra-"+g,i,"ru" if re.search("[а-яёА-ЯЁ]",s) else "en",s,("clean",))
 proc=run([tree/"target/release/intentshift-bench","--hybrid"],input="".join(cases),text=True,capture_output=True)
 print(proc.stderr.strip())
 records=proc.stdout.splitlines()
 assert len(records)==len(cases)+4000
 summary=collections.defaultdict(lambda:[0]*17)
+causes=collections.Counter()
 damage=[]
 for row in records:
-    group,id,lang,x,s,a,h,model,va,vh=json.loads(row)
+    group,id,lang,x,s,a,h,model,va,vh,cause=json.loads(row)
+    causes[group,lang,cause]+=1
     clean=group.endswith("-clean")
     if clean: assert s==x
     assert len(x)==len(s)==len(a)==len(h)
@@ -80,6 +90,8 @@ for row in records:
         if positions or broken:
             public=not group.startswith(("v1-","blind-","short-","original-"))
             damage.append([group,id,lang,name,positions,broken,*([x,y,s] if public else [])])
+for (g,l,why),n in sorted(causes.items()):
+    if g.endswith("-all"):print("ROUTE",g,l,why,n)
 for key,c in sorted(summary.items()):print("ROW",*key,*c)
 print("DAMAGE",len(damage))
 for row in damage:print("LOSS",json.dumps(row,ensure_ascii=False,separators=(",",":")))

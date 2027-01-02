@@ -31,7 +31,13 @@ fn compare(group: &str, id: &str, lang: &str, input: &str, expected: &str, layou
         let src = &input[p.range.start..p.range.end];
         !out.chars().skip(start).take(src.chars().count()).eq(src.chars())
     });
-    println!("{}", serde_json::json!([group,id,lang,input,expected,a,h,model,broken(&a),broken(&h)]));
+    let cause = if !model {"rules"} else if h!=input {"edited"} else {
+        match smart::veto(input) {
+            1 => "command", 2 if !spans.is_empty() => "protected", 2 => "tech",
+            3 => "pair", _ => "score_or_range",
+        }
+    };
+    println!("{}", serde_json::json!([group,id,lang,input,expected,a,h,model,broken(&a),broken(&h),cause]));
 }
 
 fn experiment() {
