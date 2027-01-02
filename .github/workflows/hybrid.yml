@@ -1,0 +1,34 @@
+name: Frozen Phrase hybrid
+on:
+  push:
+    branches: [experiment/phrase-hybrid-v1]
+    paths: ['.github/workflows/hybrid.yml','benchmarks/hybrid/*.py','benchmarks/hybrid/*.rs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: tatoeba-CC0-20270102
+          run-id: 53275637514
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/snapshot
+      - run: |
+          cd "$RUNNER_TEMP/snapshot"
+          sha256sum -c SHA256SUMS
+          cp sentences_CC0.csv ../cc0
+      - run: python3 -u benchmarks/hybrid/run.py "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phrase-damage
+          path: ${{ runner.temp }}/damage.json
+          retention-days: 90
+          if-no-files-found: error
