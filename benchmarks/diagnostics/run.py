@@ -17,6 +17,7 @@ flags=a[a.index("        let tokens = tokenize(slice, self.online);"):a.index(" 
 guards=a[a.index("        let mut proposals: Vec<Proposal>"):a.index("        self.resolve_gates(")]
 assert guards.count("*proposal = Proposal::keep(")==2
 guards=guards.replace("*proposal = Proposal::keep(","blocked=true; *proposal = Proposal::keep(")
+flags=flags.replace("all_letter_protected","_all_letter_protected")
 flags=flags[:flags.index("        if tokens.is_empty()")]+flags[flags.index("        let n = tokens.len();"):]
 smart.write_text(a+f"\nconst BASE:bool=false; const W:[f64;27]={w};\n"+scorer+"""
     (score,s[..range.start].to_owned()+&out+&s[range.end..])
@@ -32,7 +33,7 @@ impl Planner<'_>{
         if has_protected_or_tech {return 2}
         let mut blocked=false;
 """+guards+"""
-        if blocked {3} else {0}
+        if !blocked {0} else if n==2 {3} else {4}
     }
 }
 """)
@@ -45,7 +46,7 @@ def add(task,group,lang,pattern,s):
 for lang in ["ru","en"]:
     for line in (data/("rus.tsv" if lang=="ru" else "eng.tsv")).read_text().splitlines():
         s=line.split("\t")[1]
-        for pat in ["all","clean","start","end"]:
+        for pat in ["all","clean","start","end","prefix","suffix"]:
             add("manual","v1",lang,pat,s)
 for form in ["short","original"]:
     for row in (work/(form+".tsv")).read_text().splitlines():
@@ -61,7 +62,7 @@ for group in ["clean","reserve","chat","chat_reserve"]:
 for cmd in "ls cp mv rm cd du df ps wc ln sh vi cat git pwd sed awk ssh tar cut env man top tee".split():
     for arg in "ghbd. ghjdth. gjcvjnh. data. test. file.".split():
         for task in ["manual","phrase"]:add(task,"cmd","en","clean",cmd+" "+arg)
-for lang,s in [("ru","я уже дома."),("en","we are home."),("ru","проверь файл завтра"),("en","send this today"),("ru","привет мир"),("en","hello world"),("en","git status"),("ru","смотри https://example.org")]:
+for lang,s in [("ru","я уже дома."),("ru","привет, как дела"),("en","hello, my friend"),("ru","привет, мир"),("ru","как дела?"),("en","we are home."),("ru","проверь файл завтра"),("en","send this today"),("ru","привет мир"),("en","hello world"),("en","git status"),("ru","смотри https://example.org")]:
     for pat in ["clean","start","end"]:add("manual","demo",lang,pat,s)
 inputs="".join(f"{task}\t{lang}\t{pat}\t{s}\n" for task,g,lang,pat,s in cases)
 out=run([tree/"target/release/probe"],input=inputs,text=True,capture_output=True).stdout.splitlines()
@@ -81,7 +82,7 @@ for (task,g,lang,pat,s),row in zip(cases,out):
         continue
     for j,name in enumerate(["A","S","F","D"]):
         broken,y=answers[2*j:2*j+2]
-        key=(g,lang,pat if pat in ("all","clean") else ("wrongLast" if last=="1" else "rightLast"),name)
+        key=(g,lang,pat if pat in ("all","clean","prefix","suffix") else ("wrongLast" if last=="1" else "rightLast"),name)
         c=manual[key]
         c["N"]+=1
         c["E"]+=int(y==s)
@@ -105,15 +106,15 @@ for (task,g,lang,pat,s),row in zip(cases,out):
 for key,c in sorted(manual.items()):
     print("M",*key,*[c[k] for k in "NEKPBVLMTHZWR"])
 for key,items in sorted(phr.items()):
-    print("VETO",*key,*[sum(r[4]==j for r in items) for j in range(4)])
+    print("VETO",*key,*[sum(r[4]==j for r in items) for j in range(5)])
     def measure(variant,cut):
         e=k=p=0
         for s,x,a,score,guard,y in items:
-            out=a if variant=="A" else y if score>cut and (variant=="C" or not guard) else x
+            out=a if variant=="A" else y if score>cut and (variant=="C" or not guard or (variant=="Pair" and guard==4)) else x
             e+=out==s
             k+=out==x
             p+=out!=x and out!=s
         return [e,k,p]
     print("BASE",*key,len(items),*measure("A",0))
     for cut in range(-2,17):
-        print("P",*key,cut,*measure("C",cut),*measure("G",cut))
+        print("P",*key,cut,*measure("C",cut),*measure("G",cut),*measure("Pair",cut))

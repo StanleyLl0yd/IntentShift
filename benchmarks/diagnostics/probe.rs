@@ -21,10 +21,11 @@ fn main(){
         } else {
             (LayoutId::UsQwerty,LayoutId::RuJcuken,Direction::UsToRu,Direction::RuToEn)
         };
+        let half=truth.split_inclusive(char::is_whitespace).count()/2;
         let mut last=false;
         let mut input=String::new();
         for (i,w) in truth.split_inclusive(char::is_whitespace).enumerate(){
-            last=match pattern{"all"=>true,"end"=>i%2==0,"start"=>i%2==1,_=>false};
+            last=match pattern{"prefix"=>i<half,"suffix"=>i>=half,"all"=>true,"end"=>i%2==0,"start"=>i%2==1,_=>false};
             if last{input.push_str(&layout::convert(w,dir))}else{input.push_str(w)}
         }
         let s=&input;
