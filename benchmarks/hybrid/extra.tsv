@@ -1,0 +1,32 @@
+shell	git rev-parse --short HEAD
+shell	docker compose logs --tail 8
+shell	cargo tree -e features
+shell	ssh -G buildbox
+shell	ls -la ./staging/
+shell	pushd ../archive
+shell	Get-Service -Name Spooler
+shell	du -h ./cache
+args	cd ../src
+args	mv draft.md plan.md
+args	basename ghbdtn
+args	file ghbdtn
+args	more vbh
+args	stat vbh
+args	which clang
+args	git grep -n FIXME
+code	fn area(w: u32, h: u32) -> u32 { w * h }
+code	const delta = a - b;
+code	if count == 0: break
+code	for k, v in opts.items():
+code	SELECT sku FROM catalog WHERE qty > 0
+code	let mut cursor = Some(3);
+code	type Pair = [number, number];
+code	std::size_t n = items.size();
+mixed	echo отчёт_за_март
+mixed	cd Проекты/архив
+mixed	rg индекс src/
+mixed	git grep "очередь" lib/
+mixed	SELECT цена FROM прайс
+mixed	print("проверка связи")
+mixed	status: ожидание
+mixed	let ответ = Ok(42);
