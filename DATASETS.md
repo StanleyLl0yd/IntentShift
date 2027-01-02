@@ -105,3 +105,7 @@
 Запрещено скачивать платные словари без согласия владельца или обходить ограничения доступа сайтов-источников.
 
 [Сравнение двух кандидатов на замену частотных списков](dictionaries/OPTIONS.md). Оба ожидают решения владельца. Состав поставки не изменён.
+
+### Эксперимент с линейной моделью, 02.01.2027
+
+[Tatoeba Sentences CC0](https://downloads.tatoeba.org/exports/sentences_CC0.csv), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). SHA-256 `58198c00ab3edc43bcd4e61773c7a84ad68e815534df7e3b69544573a4a585af`. Снимок хранится в [CI](https://github.com/StanleyLl0yd/IntentShift/actions/runs/53275637514/artifacts/18456806167). Отбор RU и EN, нормализация, смена регистра и раскладки, обучение и оценка описаны в [протоколе](benchmarks/linear/PROTOCOL.md). Только экспериментальная ветка, в поставку не входит.

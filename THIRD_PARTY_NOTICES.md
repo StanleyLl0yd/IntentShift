@@ -68,3 +68,7 @@
 - **Rust toolchain** (`rustc`, `cargo`, `clippy`, `rustfmt`) — MIT OR Apache-2.0.
 - **Python** (для скриптов генерации словарей/обучения в `training/` на этапах M2–M3) — лицензия PSF; сам Python не входит в устанавливаемый рантайм пользователя.
 - **PyTorch** (если будет использован в M3 для офлайн-обучения TinyML) — лицензия BSD-style; не линкуется с `IntentShift.exe` (в рантайме исполняются только экспортированные числовые веса собственной реализацией инференса на Rust).
+
+### Эксперимент с линейной моделью, 02.01.2027
+
+[Tatoeba Sentences CC0](https://downloads.tatoeba.org/exports/sentences_CC0.csv), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). SHA-256 `58198c00ab3edc43bcd4e61773c7a84ad68e815534df7e3b69544573a4a585af`. Снимок хранится в [CI](https://github.com/StanleyLl0yd/IntentShift/actions/runs/53275637514/artifacts/18456806167). Отбор RU и EN, нормализация, смена регистра и раскладки, обучение и оценка описаны в [протоколе](benchmarks/linear/PROTOCOL.md). Только экспериментальная ветка, в поставку не входит.
