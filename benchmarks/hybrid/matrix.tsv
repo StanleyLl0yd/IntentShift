@@ -1,0 +1,120 @@
+shell	rg TODO src
+shell	jq -r .items
+shell	ls -lh ./out
+shell	du -sh build
+shell	ps aux
+shell	df -h
+shell	pwd -P
+shell	whoami /groups
+shell	ip route show
+shell	ss -lnt
+shell	git diff --stat
+shell	git log -3
+shell	git branch -vv
+shell	cargo fmt --check
+shell	cargo test --locked
+shell	go test ./...
+shell	npm run lint
+shell	pnpm why vite
+shell	pip show httpx
+shell	python -m venv env
+shell	docker compose ps
+shell	kubectl get pods
+shell	helm list -A
+shell	systemctl status cups
+shell	journalctl -b -p err
+shell	dig example.org
+shell	nslookup example.org
+shell	ping -c 2 localhost
+shell	Get-ChildItem -Force
+shell	Get-Process | Sort-Object CPU
+shell	dir /a /b
+shell	type notes.txt
+args	ls ghbd
+args	cd vbh
+args	cp ghbdtn out
+args	cat jnxtn
+args	pwd .
+args	wc -l ghbd
+args	mv ntcn old
+args	du ljv/
+args	echo ghbdtn
+args	printf vbh
+args	find . -name ghbd
+args	head -n 3 ghbd
+args	tail ghbd.
+args	file jnxtn.
+args	sort ghbdtn.
+args	less vbh.
+args	rg abc.
+args	fd xyz.
+args	ls src/
+args	cd ..
+args	which zsh
+args	env LANG=C
+args	test -d tmp
+args	git show HEAD
+code	let x = 7;
+code	let mut buf = Vec::new();
+code	fn sum(x: i32) -> i32 { x + 1 }
+code	pub use crate::types::*;
+code	if err != nil { return err }
+code	return a && b;
+code	for i in range(5):
+code	yield from items
+code	from pathlib import Path
+code	import numpy as np
+code	x = a[1:3]
+code	print("ready")
+code	assert x is not None
+code	except ValueError as exc:
+code	async def fetch(url):
+code	const ok = true;
+code	if (!ready) return;
+code	arr.map(x => x.id)
+code	export default cfg
+code	console.log(msg)
+code	SELECT id FROM widgets
+code	WHERE id IS NULL
+code	ORDER BY ts DESC
+code	GROUP BY name
+code	CREATE INDEX ix ON t(id);
+code	BEGIN TRANSACTION
+code	int main(void) { return 0; }
+code	#include <stdint.h>
+code	std::vector<int> ids;
+code	using namespace std;
+code	echo "$HOME"
+code	set -eu
+config	port: 8081
+config	debug: false
+config	retry_count = 3
+config	[server]
+config	host = localhost
+config	ENV LANG C.UTF-8
+config	FROM alpine:3
+config	COPY . /app
+config	RUN npm ci
+config	{"ok":true}
+config	<main id="app">
+config	div { display: flex; }
+config	--accent: #cafe00;
+config	foo_bar.baz
+config	src/lib.rs
+config	./bin/test.sh
+mixed	echo готово
+mixed	git log --grep исправление
+mixed	cat отчёт.txt
+mixed	cd Документы
+mixed	ls данные/
+mixed	rg ошибка logs
+mixed	print("привет")
+mixed	let имя = value;
+mixed	SELECT имя FROM люди
+mixed	// проверить ответ
+mixed	# новый файл
+mixed	status: готово
+mixed	путь = "/tmp/out"
+mixed	dir Документы
+mixed	type заметки.txt
+mixed	Write-Output "готово"
