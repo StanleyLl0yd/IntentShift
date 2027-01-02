@@ -1,0 +1,28 @@
+name: Manual and Phrase diagnostics
+on:
+  push:
+    branches: [experiment/manual-phrase-diagnostics]
+    paths: ['.github/workflows/diagnostics.yml','benchmarks/diagnostics/*.py','benchmarks/diagnostics/*.rs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: tatoeba-CC0-20270102
+          run-id: 53275637514
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/snapshot
+      - run: |
+          cd "$RUNNER_TEMP/snapshot"
+          sha256sum -c SHA256SUMS
+          cp sentences_CC0.csv ../cc0
+      - run: python3 -u benchmarks/diagnostics/run.py "$RUNNER_TEMP"
