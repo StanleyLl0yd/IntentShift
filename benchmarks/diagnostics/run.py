@@ -58,10 +58,13 @@ for group in ["clean","reserve","chat","chat_reserve"]:
         lang,*cat,s=row.split("\t")
         for task in ["manual","phrase"]:
             add(task,"control",lang,"clean",s)
+            if task=="phrase":add(task,"src-"+group,lang,"clean",s)
             if cat:add(task,"cat-"+cat[0],lang,"clean",s)
 for cmd in "ls cp mv rm cd du df ps wc ln sh vi cat git pwd sed awk ssh tar cut env man top tee".split():
     for arg in "ghbd. ghjdth. gjcvjnh. data. test. file.".split():
         for task in ["manual","phrase"]:add(task,"cmd","en","clean",cmd+" "+arg)
+for lang,s in [("ru","ща ага"),("en","aka vs"),("ru","ок ща гляну"),("en","k8s svc ns pod"),("en","ls ghbd.")]:
+    add("phrase","probe",lang,"clean",s)
 for lang,s in [("ru","я уже дома."),("ru","привет, как дела"),("en","hello, my friend"),("ru","привет, мир"),("ru","как дела?"),("en","we are home."),("ru","проверь файл завтра"),("en","send this today"),("ru","привет мир"),("en","hello world"),("en","git status"),("ru","смотри https://example.org")]:
     for pat in ["clean","start","end"]:add("manual","demo",lang,pat,s)
 inputs="".join(f"{task}\t{lang}\t{pat}\t{s}\n" for task,g,lang,pat,s in cases)
@@ -73,6 +76,9 @@ for (task,g,lang,pat,s),row in zip(cases,out):
     x,*rest=row.split("\t")
     if task=="phrase":
         base_ans,score,veto,y=rest
+        if g=="probe":
+            print("PROBE",s,score,veto,int(base_ans!=s))
+            continue
         if g.startswith("cat-"):continue
         phr[g,lang,pat].append((s,x,base_ans,float(score),int(veto),y))
         continue
@@ -106,6 +112,9 @@ for (task,g,lang,pat,s),row in zip(cases,out):
 for key,c in sorted(manual.items()):
     print("M",*key,*[c[k] for k in "NEKPBVLMTHZWR"])
 for key,items in sorted(phr.items()):
+    if key[0].startswith("src-"):
+        print("SOURCE",*key,len(items),[sum(score>cut and guard in (0,4) and x!=y for s,x,a,score,guard,y in items) for cut in [-2,-1,0,1,2]])
+        continue
     print("VETO",*key,*[sum(r[4]==j for r in items) for j in range(5)])
     def measure(variant,cut):
         e=k=p=0
@@ -116,5 +125,7 @@ for key,items in sorted(phr.items()):
             p+=out!=x and out!=s
         return [e,k,p]
     print("BASE",*key,len(items),*measure("A",0))
+    if key[2]=="all":
+        print("REASONS",*key,[sum(guard==4 and score>2 and y==s and x.endswith(ch) for s,x,a,score,guard,y in items) for ch in ["/","&","!"]])
     for cut in range(-2,17):
         print("P",*key,cut,*measure("C",cut),*measure("G",cut),*measure("Pair",cut))
