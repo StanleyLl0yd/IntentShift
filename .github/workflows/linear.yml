@@ -2,7 +2,7 @@ name: Linear evaluation
 on:
   push:
     branches: [experiment/compact-linear-context]
-    paths: ['benchmarks/linear/compile.py','benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/final.py']
+    paths: ['.github/workflows/linear.yml','benchmarks/linear/compile.py','benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/final.py']
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
       - name: Compile only, no fitting
         run: python3 -u benchmarks/linear/compile.py "$RUNNER_TEMP"
       - name: Verify CC0 before any training
-        if: github.event.head_commit.message == 'bench: execute approved pinned training'
+        if: hashFiles('benchmarks/linear/approved-snapshot.sha256') != ''
         run: |
           curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$RUNNER_TEMP/cc0"
           python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"
