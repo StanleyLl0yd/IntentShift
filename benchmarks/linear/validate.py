@@ -21,8 +21,9 @@ def regression(name):
     run([cli,"--seed","42","--samples","4000","--json",path],cwd=tree,capture_output=True)
     obj=json.loads(path.read_text())
     print("CURATED",name,[obj["curated"][k] for k in ["passed","total","keep_false_positives","keep_cases","protected_violations"]],obj["session_controller"]["failed"])
+    print("CODE",name,[(sum(r["category"]==cat for r in list(raw["clean"].values())+list(raw["reserve"].values())),[sum(r["changed"][i] for r in list(raw["clean"].values())+list(raw["reserve"].values()) if r["category"]==cat) for i in range(3)]) for cat in ["code","command","technical"]])
     for row in obj["interfaces"]:
-        print("SYN",name,row["interface"],[[w[k] for k in ["corrected","total","false_positives","clean"]] for w in row["words"]],[[row[g][k] for k in keys] for g,keys in [("fix_overall",["correct","total","protected_violations"]),("keep_overall",["false_positives","total","protected_violations"])]])
+        print("SYN",name,row["interface"],[[w[k] for k in ["corrected","total","false_positives","clean"]] for w in row["words"]],[[row[g][k] for k in keys] for g,keys in [("fix_overall",["correct","total","protected_violations","abstained"]),("keep_overall",["false_positives","total","protected_violations"])]])
 
 params=scripts/"frozen.json"
 print("PARAMETERS",digest(params),params.stat().st_size)
@@ -46,3 +47,14 @@ for i in range(7):
         print("RUN",name,i,rss,times,span)
 for name in "ABC":
     print("MEDIAN",name,[statistics.median(c) for c in zip(*metrics[name])])
+
+# Attribute false edits at the preceding grid point. Frozen parameters stay unchanged.
+for name,cut in [("B",4),("C",12)]:
+    diag=variant(name,spec["weights"],cut)
+    raw,_,_,_=evaluate(diag,dev+controls)
+    offset=0
+    for part,size in [("short",len(rows)),("original",len(rows))]+[(k,len((tree/f"benchmarks/corpus/{k}.tsv").read_text().splitlines())) for k in ["clean","reserve","chat","chat_reserve"]]+[("commands",144)]:
+        data=raw[offset:offset+size]
+        print("DIAG",name,cut,part,len(data),sum(any(x[1::6]) for x in data),[sum(x[i] for x in data) for i in (1,7,13)])
+        offset+=size
+    assert offset==len(raw)
