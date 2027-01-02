@@ -67,8 +67,16 @@ def counts(data):
     return out
 
 
-for name in "ABC":
-    binary=variant(name,[0.0]*27,0.0)
-    if name=="C":
-        build("fit")
-    print("BUILT",name,binary.stat().st_size)
+binary=variant("A",[0.0]*27)
+inputs=""
+for line in zip(*[(tree/f"benchmarks/corpus/{lang}.tsv").read_text().splitlines() for lang in ["rus","eng"]]):
+    for lang,row in zip(["ru","en"],line):
+        inputs+=lang+"\t"+row.split("\t")[1]+"\n"
+for i in range(7):
+    results,rss,times,violations=evaluate(binary,inputs)
+    if i==0:
+        print("BASELINE",base,binary.stat().st_size,counts(results[::2]),counts(results[1::2]))
+    print("RESOURCES",rss,times,violations)
+for name in "BC":
+    variant(name,[0.0]*27,0.0)
+build("fit")

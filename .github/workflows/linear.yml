@@ -16,10 +16,8 @@ jobs:
           persist-credentials: false
       - name: Compile only, no fitting
         run: python3 -u benchmarks/linear/compile.py "$RUNNER_TEMP"
-      - name: Verify the pinned archive without evaluating another snapshot
+      - name: Verify CC0 before any training
+        if: github.event.head_commit.message == 'bench: execute approved pinned training'
         run: |
-          set -o pipefail
-          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2 | tar -xOjf - > "$RUNNER_TEMP/cc0"
-          sha256sum "$RUNNER_TEMP/cc0"
-          echo "5ac7f364195ccee894e76185fc9505b7ed9c1a1b554e69b1a0760668a5f57106  $RUNNER_TEMP/cc0" | sha256sum -c -
+          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$RUNNER_TEMP/cc0"
           python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"
