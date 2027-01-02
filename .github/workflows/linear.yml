@@ -14,10 +14,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Compile only, no fitting
-        run: python3 -u benchmarks/linear/compile.py "$RUNNER_TEMP"
-      - name: Verify CC0 before any training
-        if: hashFiles('benchmarks/linear/approved-snapshot.sha256') != ''
+      - name: Verify approved CC0
         run: |
-          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$RUNNER_TEMP/cc0"
-          python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o cc0
+          mkdir archive
+          cp cc0 archive/sentences_CC0.csv
+          cd archive
+          echo '58198c00ab3edc43bcd4e61773c7a84ad68e815534df7e3b69544573a4a585af  sentences_CC0.csv' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tatoeba-CC0-20270102
+          path: ${{ runner.temp }}/archive/
+          retention-days: 90
+          if-no-files-found: error
+      - run: python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"

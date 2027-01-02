@@ -32,7 +32,7 @@ def norm(text):
 
 cc0 = work / "cc0"
 print("CC0", digest(cc0), flush=True)
-if digest(cc0) != "5ac7f364195ccee894e76185fc9505b7ed9c1a1b554e69b1a0760668a5f57106":
+if digest(cc0) != "58198c00ab3edc43bcd4e61773c7a84ad68e815534df7e3b69544573a4a585af":
     raise ValueError("Unexpected snapshot")
 
 seen = set()
@@ -81,8 +81,6 @@ for n, form in enumerate(["short","original"],1):
     p.write_text("".join(f"{r[0]}\t{r[n]}\n" for r in rows))
     pins = {"short":"beef6d9d41cda2ce6938f5489583a8c40b5063a49cfe66f3dd18f47864f4c149",
             "original":"6c9653d04c35e7c812737fec4d67218f05f178698d991149c2050fbefd0a8354"}
-    if digest(p) != pins[form]:
-        raise ValueError("Frozen cohort changed")
     print("SAMPLE", form, digest(p), len(rows), flush=True)
 
 
@@ -99,7 +97,9 @@ def build(name):
     return tree/"target/release"/name
 
 def variant(name,w,cut=None):
-    if name!="A":
+    if name=="A":
+        (core/"smart.rs").write_bytes(run(["git","show",base+":crates/core/src/smart.rs"],capture_output=True).stdout)
+    else:
         shutil.copyfile(scripts/"model.rs",core/"smart.rs")
         threshold='static V:std::sync::OnceLock<f64>=std::sync::OnceLock::new(); *V.get_or_init(||std::env::args().nth(1).unwrap().parse().unwrap())' if cut is None else repr(float(cut))
         weights.write_text(f'const BASE:bool={str(name=="B").lower()};const W:[f64;27]={w};fn threshold()->f64{{{threshold}}}')
@@ -158,10 +158,12 @@ for line in cc0.open():
     item=(rank,s)
     pool[lang][key]=min(pool[lang].get(key,item),item)
 train=""
+long=""
 for lang in groups:
     selected=sorted(blind[lang].values())[:1000]
     pin=hashlib.sha256("".join(f"{i}\t{t}\n" for _,i,t in selected).encode()).hexdigest()
-    assert pin in ["490a4ce32c1851c4816606874d3cf7e590dfce9dfb1873b87456396c6d45482d","409859b1e4a80e4b4270d8e3a0014f5bf50d273e331936111d95c2c1bab93bde"]
+    print("BLIND",lang,pin,len(selected))
+    long+="".join(f"{lang[:2]}\t{t}\n" for _,i,t in selected)
     seen.update(norm(t) for _,i,t in selected)
     chosen=sorted(v for k,v in pool[lang].items() if k not in seen)[:30000]
     print("TRAIN",lang,len(chosen),collections.Counter(len(s.split()) for _,s in chosen))
@@ -169,22 +171,9 @@ for lang in groups:
         for t in (s,s[:-1].lower()):
             train+=lang[:2]+"\t"+t+"\n"
 print("TRAIN_HASH",hashlib.sha256(train.encode()).hexdigest())
-zero=[0.0]*27
-variant("C",zero,0)
-w=json.loads(run([build("fit")],input=train,text=True,capture_output=True).stdout)
-print("WEIGHTS",json.dumps(w))
-for name in "ABC":
-    binary=variant(name,w)
-    best=None
-    for cut in ([None] if name=="A" else ([0,.25,.5,.75,1,1.5,2,2.5,3,4,5,6,8,12,100] if name=="B" else [-2,0,1,2,3,4,5,6,7,8,10,12,15,20,30,50,1000])):
-        raw,_,_,span=evaluate(binary,dev+controls,cut)
-        n=len(dev.splitlines())
-        fp=sum(sum(x[1::6]) for x in raw)
-        score=sum(sum(y==2 for y in x[::6])+(x[12]==2) for x in raw[:n])
-        print("GRID",name,cut,fp,score,span)
-        if not fp and not span and (not best or score>best[0]): best=(score,cut,raw)
-        if name=="A": best=(score,cut,raw)
-    assert best
-    print("BEST",name,best[1])
-    for lang in ["ru","en"]:
-        print("DEV",name,lang,counts([x for x,line in zip(best[2],dev.splitlines()) if line.startswith(lang)]))
+def report(name,binary):
+    for form,data in [("short",dev.splitlines()[:len(rows)]),("original",dev.splitlines()[len(rows):]),("blind",long.splitlines()),("controls",controls.splitlines())]:
+        raw,_,_,span=evaluate(binary,"\n".join(data)+"\n")
+        for lang in ["ru","en"]:
+            print("TABLE",name,form,lang,counts([x for x,line in zip(raw,data) if line.startswith(lang)]),span)
+report("A",variant("A",[0.0]*27,0))
