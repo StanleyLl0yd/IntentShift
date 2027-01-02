@@ -2,7 +2,7 @@ name: Linear evaluation
 on:
   push:
     branches: [experiment/compact-linear-context]
-    paths: ['benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/final.py']
+    paths: ['benchmarks/linear/compile.py','benchmarks/linear/run.py','benchmarks/linear/*.rs','benchmarks/linear/final.py']
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: |
-          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.csv -o "$RUNNER_TEMP/cc0"
+      - name: Compile only, no fitting
+        run: python3 -u benchmarks/linear/compile.py "$RUNNER_TEMP"
+      - name: Verify the pinned archive without evaluating another snapshot
+        run: |
+          set -o pipefail
+          curl -fsSL --retry 2 --max-time 180 https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2 | tar -xOjf - > "$RUNNER_TEMP/cc0"
+          sha256sum "$RUNNER_TEMP/cc0"
+          echo "5ac7f364195ccee894e76185fc9505b7ed9c1a1b554e69b1a0760668a5f57106  $RUNNER_TEMP/cc0" | sha256sum -c -
           python3 -u benchmarks/linear/run.py "$RUNNER_TEMP"
